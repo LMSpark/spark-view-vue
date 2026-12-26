@@ -32,7 +32,7 @@
 | --- | --- | --- | --- | --- |
 | [03-06-08-02-01](#03-06-08-02-01) 定义适用规则 | 已有编码设计保存与引用选择。[design-ops.ts 202](../../src/platform-adapters/resources/structured-config/data-code/design-ops.ts#L202)、[reference-ops.ts 147](../../src/platform-adapters/resources/structured-config/data-code/reference-ops.ts#L147) | 验证复用 | 适用范围、分段、初始化及规则版本要同验 | 按应用和对象查使用规则，历史编号仍指向原版 |
 | [03-06-08-02-02](#03-06-08-02-02) 模拟与正式分配 | TestGetCodeString 仅预览。Excel 实际领号回执丢失后，原命令查 Base_CodeAndBusInfo，核原规则、业务行、本人及 UesCode。唯一命中才转待回写，下一次明确保存回写原行。[assignment-resource.ts 71](../../src/platform-adapters/api/platform/resources/structured-config/data-code/assignment-resource.ts#L71)、[assignment-resource.ts 82](../../src/platform-adapters/api/platform/resources/structured-config/data-code/assignment-resource.ts#L82)、[assignment-resource.ts 99](../../src/platform-adapters/api/platform/resources/structured-config/data-code/assignment-resource.ts#L99)、[allocation.ts 20](../../packages/spark-numbering/src/allocation.ts#L20)、[allocation-readback.ts 32](../../src/platform-adapters/resources/structured-config/data-code/allocation-readback.ts#L32)、[creation.ts 107](../../src/platform-adapters/resources/semi-structured/excel-import/catalog/creation.ts#L107)、[excel-creation.test.ts 97](../../tests/runtime/page/structured-config/catalog/excel-creation.test.ts#L97) | 验证复用 | 实服需在原空间核表登记和字段可见。无行、遮蔽、换人、重复均保留未决，不再调用 GetCodeString。退役另验。 | 登记人先核原申请，再明确保存到原行。对照无行、重复、换人和字段不可读四类未决状态 |
-| [03-06-08-02-03](#03-06-08-02-03) 关联与退役 | Excel 先确认原行再领码，回写失败保留已领结果，未决只查原分配。参考工具会检查流水及分配占用，已有在用限制。[design-ops.ts 211](../../src/platform-adapters/resources/structured-config/data-code/design-ops.ts#L211)、[reference-ops.ts 147](../../src/platform-adapters/resources/structured-config/data-code/reference-ops.ts#L147)、[workflow-definition-page.vue 148](../../src/views/features/data-platform/structured-config/workflow-definition/ui/workflow-definition-page.vue#L148)、[assignment-resource.ts 99](../../src/platform-adapters/api/platform/resources/structured-config/data-code/assignment-resource.ts#L99)、[excel-creation.test.ts 110](../../tests/runtime/page/structured-config/catalog/excel-creation.test.ts#L110) | 核定合同 | 编号方按未结引用核能否退役、如何保留历史。核过一笔分配不能推出所有引用已结清，不能自动释放号码。 | 编号方和工作流方先定建行、取号、回写及退役条件，再核并发引用和已领未用 |
+| [03-06-08-02-03](#03-06-08-02-03) 关联与退役 | 只在成功信封缺 Result 且存在原分配查询时接受候选 Message。按本人、原行、规则唯一核对 UesCode 一致后才回写。提示文字、双命中、遮蔽和换人均不能触发重领。[assignment-resource.ts 94](../../src/platform-adapters/api/platform/resources/structured-config/data-code/assignment-resource.ts#L94)、[allocation-readback.ts 37](../../src/platform-adapters/resources/structured-config/data-code/allocation-readback.ts#L37)、[excel-creation.test.ts 97](../../tests/runtime/page/structured-config/catalog/excel-creation.test.ts#L97) | 核定合同 | 用当前部署核实原分配与业务回写。退役前另验流水、未结引用和保留规则，不自动释放编码。工作流首次建行仍单列。 | 编号方和工作流方先定建行、取号、回写及退役条件，再核并发引用和已领未用 |
 
 2026-12-21 [第 1252 批](../data-space-retirement-ledger.md#appworks-numbering-catalog-1252)（03-06-08-02-01）。新版通过本人入口读取原应用的编码目录，选择、刷新及重开均为 0 行，方案设计保持禁用。初始化组合待当前人可读的已存规则，历史接口样本不作本次验收依据。
 
@@ -52,6 +52,8 @@
 2026-12-22 [第 1284 批](../data-space-retirement-ledger.md#appworks-connections-1284)（02、03，本地复核，合并回归通过）。预览与正式分配分别核对，未决不再领。对象保存失败的保留、补偿和退役条件与流程新建合验。
 
 ## 验收标准
+
+2026-12-27 [第 1302 批](../data-space-retirement-ledger.md#appworks-local-integration-1302)（03，关联 02，本地子步骤已验）。先纠正正式领码的消息回包，再沿原分配查询核本人、原规则和原行业务键。重复命中、换人或回写失败不重新领码。与审批合验，保留真实分配与退役条件。
 
 2026-12-22 [第 1282 批](../data-space-retirement-ledger.md#appworks-contracts-1282)（本地已验）。02、03。补模拟预览换键迟到反例。设计保存按原视图核回执，移除确认固定原键。正式领码未决不重发，查询合同及失败后的号码处理仍待核定。
 

@@ -30,6 +30,7 @@ export class DictionaryHttp extends HttpClientBase {
   rejectWrite?: {code: number; message: string}
   failReads = false
   failReadAt?: number
+  filterRows?: (request: RequestConfig, rows: Row[]) => Row[]
   beforeRead?: (config: RequestConfig) => Promise<void>
   afterWriteBeforeFailure?: (config: RequestConfig) => void
   afterResponse?: (config: RequestConfig) => Promise<void>
@@ -42,7 +43,8 @@ export class DictionaryHttp extends HttpClientBase {
       const body = config.data as {Table: Array<{Name: string}>}
       const name = body.Table[0]!.Name
       const table = body.Table[0] as {Fields?: Array<{Name?: string; OrderType?: string | null; Order?: number}>}
-      const rows = [...(name === 'Base_AppSystemList' ? this.appRows : this.records[name] ?? [])]
+      const source = name === 'Base_AppSystemList' ? this.appRows : this.records[name] ?? []
+      const rows = this.filterRows ? this.filterRows(config,source) : [...source]
       const orderedFields = (table.Fields ?? []).filter(field => field.Name && field.OrderType
         && typeof field.Order === 'number' && field.Order > 0).sort((left, right) => right.Order! - left.Order!)
       rows.sort((left, right) => {

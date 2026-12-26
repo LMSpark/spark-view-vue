@@ -41,5 +41,5 @@ export function describeReportScope(models: readonly Model[], relations: readonl
       details.push(child.name)
     }
   }
-  return {model:main.name,key:main.primaryKey,details}
+  return {modelId:main.id,model:main.name,key:main.primaryKey,details}
 }

@@ -107,6 +107,15 @@ export type ProjectPlanningAiRunResult = Readonly<{
   blueprintDirty: boolean
   /** 是否已成功保存项目蓝图变更。 */
   savedBlueprint: boolean
+  /** 已通过原命令逐对象回读的正式节点及字段名。失败或整批待核时不给出成功分项。 */
+  confirmedObjects?: ReadonlyArray<Readonly<{
+    /** 正式节点键。 */
+    nodeId: string
+    /** 获准执行的动作。 */
+    kind: PlanningReview['commands'][number]['kind']
+    /** 本次比对的字段名，不保留业务值。 */
+    fields: readonly string[]
+  }>>
   /** 仅核对本次已回读蓝图的工作区来源，不授予页面发布或数据权限。 */
   matchesConfirmedPlan?: (project: ProjectBlueprint, nodeId: string) => boolean
 }>
@@ -172,6 +181,7 @@ async function runBoundPlanningSession(
   const accepted = new WeakMap<PlanningReview['commands'], AcceptedCandidate>()
   const commandState: { started?: AcceptedCandidate } = {}
   const origin = () => ({requestId, ...commandState.started})
+  let confirmedObjects: ProjectPlanningAiRunResult['confirmedObjects']
   let deliveryConflict: Error | undefined
   const assertPlanningInput: PlanningInputCheck = (phase, readback) => {
     if (deliveryConflict) throw deliveryConflict
@@ -198,6 +208,11 @@ async function runBoundPlanningSession(
       }
       deliveryConflict = new Error('策划输入已过期，请按当前项目需求和蓝图重新生成候选')
       throw deliveryConflict
+    }
+    if (phase === 'confirmed' && readback && commandState.started) {
+      confirmedObjects = Object.freeze(readback.commands.map(item => Object.freeze({
+        nodeId: item.nodeId, kind: item.kind, fields: Object.freeze(Object.keys(item.fields)),
+      })))
     }
   }
   let dataViewBlueprintSaved: boolean | undefined
@@ -344,6 +359,7 @@ async function runBoundPlanningSession(
     input: planningInput,
     blueprintDirty,
     savedBlueprint: deliveryResult.status === 'saved',
+    ...(deliveryResult.status === 'saved' && confirmedObjects ? {confirmedObjects} : {}),
     ...(deliveryResult.status === 'saved' && confirmedPlan ? { matchesConfirmedPlan: confirmedPlan } : {}),
   }
 }

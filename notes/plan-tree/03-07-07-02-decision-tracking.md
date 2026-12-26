@@ -33,7 +33,7 @@
 | --- | --- | --- | --- | --- |
 | [03-07-07-02-01](#03-07-07-02-01) 领取和打开 | 办理前核原人待办、节点、步骤和实例表单。同名任务错配即拒绝。[use-flow-run-page.ts 307](../../src/views/features/workflow/flow-runtime/run-page/ui/use-flow-run-page.ts#L307)、[flow-run-page-runtime.ts 240](../../src/platform-adapters/resources/system/workflow/manage/flow-run-page/flow-run-page-runtime.ts#L240) | 验证复用 | 本地已验，实服须复核待办、步骤与表单的正式键 | 同一办理人打开两笔同名任务，核原表单、原对象和当前步骤 |
 | [03-07-07-02-02](#03-07-07-02-02) 核表单前置 | 已支持挂载表单声明必需保存，派发前复核原次保存依据。[flow-run-business-submit.ts 11](../../src/views/features/workflow/flow-runtime/run-page/model/flow-run-business-submit.ts#L11)、[use-flow-run-page.ts 371](../../src/views/features/workflow/flow-runtime/run-page/ui/use-flow-run-page.ts#L371) | 解除限制 | 正式业务表单仍须按自身视图、对象及版本接入保存与核验 | 按正式表单声明区分必需与可选，缺必需保存结果时桌面和移动均零派发 |
-| [03-07-07-02-03](#03-07-07-02-03) 提交本人决定 | FlowSubmitOrStart、FlowBack 有实际派发入口，GetStepHistory 可查本人关联步骤。步骤变化不能单独证明是哪一次提交生效。[flow-run-command-resource.ts 195](../../src/platform-adapters/resources/system/workflow/manage/flow-run-page/command/flow-run-command-resource.ts#L195)、[flow-run-command-resource.ts 209](../../src/platform-adapters/resources/system/workflow/manage/flow-run-page/command/flow-run-command-resource.ts#L209)、[flow-run-command-resource.ts 180](../../src/platform-adapters/resources/system/workflow/manage/flow-run-page/command/flow-run-command-resource.ts#L180)、[flow-run-command-resource.ts 212](../../src/platform-adapters/resources/system/workflow/manage/flow-run-page/command/flow-run-command-resource.ts#L212) | 核定合同 | 审批方核同一步骤两个决定的预期状态、胜者和原命令回执。迟回只核原决定，不能从待办消失推断本人成功。 | 以预期步骤并发提交，分别查本人结果、真实决定和有效次数 |
+| [03-07-07-02-03](#03-07-07-02-03) 提交本人决定 | 仅六种审批 POST 写动作接受布尔 true 或精确小写 ok。空值、其他字符串和错误响应不确认为成功。回包只证明受理，原步骤和本人决定仍分别回读。[flow-http.ts 37](../../src/platform-adapters/resources/system/workflow/manage/flow-run-page/flow-http.ts#L37)、[flow-run-command-binding.test.ts 216](../../tests/runtime/page/structured-config/workflow/flow-run-page/command/flow-run-command-binding.test.ts#L216)、[flow-append-user-client.test.ts 42](../../tests/runtime/page/structured-config/workflow/flow-run-page/flow-append-user-client.test.ts#L42) | 核定合同 | 在同一正式步骤验证两人竞争、迟回和本人最终决定。未知只核原次，待办消失不代表本人办理成功。 | 以预期步骤并发提交，分别查本人结果、真实决定和有效次数 |
 | [03-07-07-02-04](#03-07-07-02-04) 双方查证 | 桌面与移动分别按本人步骤查 FLOW、MERGE、ROLLBACK、ROLLBACK_TARGET。GetStepHistory 限原步骤发送人或接收人。[step-handover.ts 15](../../packages/spark-approval/src/step-handover.ts#L15)、[history-binding.ts 27](../../src/platform-adapters/resources/system/workflow/manage/flow-run-page/query/history-binding.ts#L27)、[step-handover.ts 34](../../packages/spark-approval/src/step-handover.ts#L34) | 核定合同 | 申请人可能不在该步骤两端。用申请人和后继办理人独立重开，按同一申请、决定和后继步骤核有效结果，不能借对方身份。 | 申请人和后继人各自重开，按原业务键、决定和步骤核对 |
 
 2026-12-20 [第 1248 批](../data-space-retirement-ledger.md#appworks-domain-packages-1248)（03-07-07-02-02）。独立审批包，统一移动端、桌面端与命令侧的人员、分支、返回和后继条件，实际决定保留在原命令。
@@ -64,6 +64,8 @@
 2026-12-22 [第 1284 批](../data-space-retirement-ledger.md#appworks-connections-1284)（03、04，本地复核，合并回归通过）。桌面与移动沿用本人原查询，分别核普通流转、汇合及明确的退回目标。决定并发胜者、原申请与接收关系另验。
 
 ## 验收标准
+
+2026-12-27 [第 1302 批](../data-space-retirement-ledger.md#appworks-local-integration-1302)（03，本地子步骤已验）。与领码先行合验。仅调整六个 Flow 写入动作和宿主回执，保留原步骤核对。异常载荷、错误响应和重复提交均覆盖。
 
 桌面与移动同时办理原申请。只有一次决定可生效。申请人和后继人独立回查，另一人不得把该决定记为自己提交成功。
 

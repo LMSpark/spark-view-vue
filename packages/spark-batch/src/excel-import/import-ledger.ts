@@ -34,8 +34,13 @@ export function describeExcelImport(file: LogRow, tables: readonly LogRow[]) {
     if (row['log_id'] !== id || keys.has(key) || targets.has(target)) throw Error('导入分表记录跨批或重复')
     keys.add(key)
     targets.add(target)
-    return `${db}.${table} ${count(row['row_count'])} 行`
+    return Object.freeze({key,db,table,written:count(row['row_count'])})
   })
   const outcome = status === 'voided' ? '整文件已作废' : '原导入已登记，可能有部分作废'
-  return `批次 ${id}（${name}）${outcome}。本人可见的原写入量不代表当前存量。\n${details.join('\n') || '无可见分表记录'}`
+  const lines = details.map(item => `${item.db}.${item.table} ${item.written} 行`)
+  const text = `批次 ${id}（${name}）${outcome}。本人可见的原写入量不代表当前存量。\n${lines.join('\n') || '无可见分表记录'}`
+  return Object.freeze({id,status,details:Object.freeze(details),text,
+    visibility:details.length ? 'visible' as const : 'not-visible' as const,
+    rowOutcome:'unknown' as const, replayAllowed:false as const})
+
 }

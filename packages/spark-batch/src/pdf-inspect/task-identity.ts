@@ -177,16 +177,17 @@ function describeResults(files: unknown, batch?: OriginalBatch): string {
     for (const rule of file['rules']) {
       if (!isRecord(rule) || (rule['status'] !== 'FAIL' && rule['status'] !== 'REVIEW' && rule['status'] !== 'ERROR')) continue
       problems++
-      if (positions.length >= 8) continue
       const evidence = rule['evidence'], id = rule['ruleId']
       const page = isRecord(evidence) ? evidence['page'] : undefined
       const at = typeof page === 'number' && Number.isSafeInteger(page) && page > 0 ? `第 ${page} 页` : '页码待核'
       const source = file['sourceFileId'] ?? (batch?.hasArchive ? undefined : file['fileId'])
       const ordinal = typeof source === 'string' ? ordinals.get(source) : undefined
-      const origin = ordinal ? `，原件 #${ordinal}` : ''
+      const member = ordinal !== undefined && typeof source === 'string' && batch?.archiveIds?.includes(source) === true
+      const location = member ? `ZIP 成员 ${file['entryName']}（${file['fileId']}）` : 'PDF'
+      const origin = ordinal ? `，原件 #${ordinal}（${source}），${location}` : '，原件待核'
       positions.push(`结果 #${index+1}，规则 ${typeof id === 'string' && id.trim() ? id : '待核'}，${at}${origin}`)
     }
   }
   const summary = `通过 ${counts.PASS}，不通过 ${counts.FAIL}，待复核 ${counts.REVIEW}，核验异常 ${counts.ERROR}，执行失败 ${counts.FAILED}，状态待核 ${counts.unknown}。`
-  return problems ? `${summary}规则问题 ${problems} 项。${positions.join('、')}${problems > positions.length ? '…' : '。'}` : summary
+  return problems ? `${summary}规则问题 ${problems} 项。${positions.join('、')}。仅定位服务记录，未核原件字节与版本。` : summary
 }

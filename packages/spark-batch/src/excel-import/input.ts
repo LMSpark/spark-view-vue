@@ -5,12 +5,32 @@
  * AI用途：对同一方案重新取得完整可读投影后比对，不使用当前页或编辑草稿。
  */
 import type {DataRow} from '@spark-appworks/spark-data'
-import {sha256} from '@spark-appworks/spark-utils'
+import {isRecord, sha256} from '@spark-appworks/spark-utils'
+
+/** 运行输入为服务接收的两个 JSON 文本，外部值必须是二级对象。 */
+type RuntimeInput = Readonly<{
+  /** 原业务调用传入的方案参数。 */
+  params: string
+  /** 原业务调用传入的关联值。 */
+  values: string
+}>
+
+function runtimeInput(input?: RuntimeInput): RuntimeInput {
+  const {params,values} = input ?? {params:'{}',values:'{}'}
+  const root: unknown = JSON.parse(params)
+  const groups: unknown = JSON.parse(values)
+  if (!isRecord(root) || !isRecord(groups) || Object.values(groups).some(group => !isRecord(group))) {
+    throw Error('运行参数须为对象，外部值须为二级对象')
+  }
+  return {params,values}
+}
 
 /** 每次固定和复核均由调用方从原范围重新取得全部配置及用户本次选择的文件。 */
 type Input = Readonly<{
   /** 待导入原件，绝不作为已上传的模板。 */
   file: File
+  /** 省略仅适用于无参数方案的本地试算。 */
+  runtime?: RuntimeInput
   /** 本次设计调用的正式方案键。 */
   schemeId: string
   /** 按原键独立查询的唯一方案。 */
@@ -97,6 +117,7 @@ async function fingerprints(input: Input): Promise<ReadonlyMap<string, string>> 
     ['配置节点', projection(nodes, 'rowid')],
     ['字段映射', projection(fields, 'rowid')],
     ['转换规则', projection(rules, 'id')],
+    ['运行参数与外部值', JSON.stringify(runtimeInput(input.runtime))],
   ])
   if (!('subtle' in crypto)) throw Error('当前浏览器环境不支持文件摘要，无法核对导入输入')
   const bytes = await file.arrayBuffer()
@@ -119,6 +140,15 @@ export class ExcelImportInput {
   /** 用同一设计实例的文件及完整声明建立比较基准。 */
   static async capture(input: Input): Promise<ExcelImportInput> {
     return new ExcelImportInput(await fingerprints(input))
+  }
+
+  /** 只为已明确提供运行输入的原次请求准备传输，异步核对期间不再读取可变调用参数。 */
+  async prepareImport(input: Input & Readonly<{runtime: RuntimeInput}>) {
+    if (!isRecord(input.runtime)) throw Error('缺少明确运行参数')
+    const original = {...input, runtime:runtimeInput(input.runtime)}
+    const changes = await this.compare(original)
+    if (changes.length) throw Error(`导入输入已变化，未派发：${changes.join('、')}`)
+    return Object.freeze({file:original.file, encodingId:original.schemeId, ...original.runtime})
   }
 
   /** 返回发生变化的维度。缺失或越界时直接失败，不产生“无变化”结果。 */

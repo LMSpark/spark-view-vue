@@ -38,6 +38,10 @@ type ExcelInputReviewRequest = Readonly<{
   trial?: boolean
   /** 复核始终保留初次基准。 */
   original: ExcelImportInput | undefined
+  /** 原业务操作唯一的参数和关联值。 */
+  runtime?: Readonly<{params:string;values:string}>
+  /** 仅正式入口在重读原配置后准备单次提交。 */
+  submit?:boolean
   /** 每次异步前后确认调用、查询及待处理状态未改变。 */
   check(): void
 }>
@@ -70,7 +74,13 @@ export async function reviewExcelInput(input: ExcelInputReviewRequest) {
   const fields = await read('Base_ImportData_Field', {field:'configid', operator:'in', value:ids})
   const rules = await read('Base_Import_Transform_Rule', {field:'scheme_id', operator:'eq', value:schemeId})
   check()
-  const source = {schemeId, scheme, nodes, fields, rules, file}
+  const source = {schemeId, scheme, nodes, fields, rules, file,...(input.runtime ? {runtime:input.runtime} : {})}
+  if (input.submit) {
+    if (!original || !input.runtime || input.previewNode) throw Error('正式导入缺少原基准或运行输入')
+    const prepared = await original.prepareImport({...source,runtime:input.runtime})
+    check()
+    return {baseline:original,changes:[],prepared,nodes:nodes.length,fields:fields.length,rules:rules.length}
+  }
   const baseline = original ?? await ExcelImportInput.capture(source)
   const changes = original ? await original.compare(source) : []
   check()

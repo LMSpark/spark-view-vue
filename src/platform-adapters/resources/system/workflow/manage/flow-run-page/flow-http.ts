@@ -33,9 +33,19 @@ export async function requestFlowResult(http: HttpClientBase, command: FlowReque
   return await new LowcodeClient(http).requestResult(command)
 }
 
-/** 仅接纳已有的布尔肯定结果。其他载荷保留原次待核，后继业务结果另行回读。 */
-export async function requestFlowOperationResult(http: HttpClientBase, command: FlowRequestCommand, onTransportAttempt?: (started: boolean) => void): Promise<void> {
+/** 已核对过成功回执的流程写动作。 */
+type FlowWriteAction = 'FlowSubmitOrStart' | 'FlowBack' | 'FlowForceBack' | 'FlowToCreator' | 'FlowRevoke' | 'FlowAddReceiveUser'
+/** 限定写请求的传输方法与端点，不允许查询复用受理判定。 */
+type FlowWriteCommand = FlowRequestCommand & Readonly<{
+  /** 审批写请求只使用 POST。 */
+  method: 'POST'
+  /** 与已核对的操作一一对应。 */
+  path: `/api/Flow/${FlowWriteAction}`
+}>
+
+/** 仅这六种写操作返回布尔肯定或精确的 ok。受理不证明后继步骤或本人的决定胜出。 */
+export async function requestFlowOperationResult(http: HttpClientBase, command: FlowWriteCommand, onTransportAttempt?: (started: boolean) => void): Promise<void> {
   // 写请求不自动重发，也不把 HTTP 错误体内的成功标记当作原命令回执。
   const result = await new LowcodeClient(http).requestResult({...command, onTransportAttempt, retry: 0, preserveHttpError: true})
-  if (result !== true) throw new Error('审批服务未确认操作成功')
+  if (result !== true && result !== 'ok') throw new Error('审批服务未确认操作成功')
 }

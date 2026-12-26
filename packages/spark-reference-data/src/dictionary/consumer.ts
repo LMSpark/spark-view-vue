@@ -33,6 +33,22 @@ function complete(view:DataView): void {
   view.captureReadResult()()
 }
 
+/** 核验命名视图的原类型过滤和唯一原值。标签可以重名，历史缺值不能推断已停用。 */
+function assertDictionaryChoices(view: DataView): void {
+  const filter = view.filterExpression
+  if (!filter || !('field' in filter) || filter.field !== 'typeid' || filter.operator !== 'eq' ||
+    typeof filter.value !== 'string' || !filter.value.trim()) throw Error('字典选项缺少唯一类型键')
+  const seen = new Set<unknown>()
+  for (const row of view.rows) {
+    if (['typeid','val','txt'].some(field => view.fieldAccess(row,field).read !== 'visible') ||
+      row['typeid'] !== filter.value) throw Error('字典条目不可读或不属于当前类型')
+    const value = row['val']
+    if (!(typeof value === 'string' && value.trim() || typeof value === 'number' && Number.isFinite(value)) ||
+      typeof row['txt'] !== 'string' || !row['txt'].trim() || seen.has(value)) throw Error('字典原值重复或选项不完整')
+    seen.add(value)
+  }
+}
+
 /** 字典选项与定义的读取约束。页面运行实例及执行域由调用方核对。 */
 export class DictionaryConsumer {
   /** 每次选用都向原视图请求当前结果。单个来源失败时仍刷新其余来源，不留未触发的旧选项。 */
@@ -43,6 +59,7 @@ export class DictionaryConsumer {
       await view.refresh()
       check()
       complete(view)
+      assertDictionaryChoices(view)
       return view.captureReadResult()
     }))
     check()

@@ -367,7 +367,10 @@ describe('ai-turn-bridge', () => {
     await expect(callbacks.appendMessages(appendInput())).rejects.toThrow(
       /工具回传结果未确认.*服务会话 SSE-SESSION · 受理轮次 SSE-TURN · 工具轮次 SSE-TURN_6/,
     )
-    await expect(callbacks.appendMessages(appendInput())).rejects.toThrow('缺少真实 turn 绑定')
+    await expect(callbacks.appendMessages(appendInput())).rejects.toThrow(/未确认.*调用号 CALL/)
+    await expect(callbacks.executeTurn(input())).rejects.toThrow(/未确认.*调用号 CALL/)
+    await expect(callbacks.executeTurn({...input(), continuationOf: turn.turnId})).rejects.toThrow(/未确认.*调用号 CALL/)
+    expect(bridge.start).toHaveBeenCalledOnce()
     expect(bridge.append).toHaveBeenCalledOnce()
     expect(bridge.listeners.every(listener => !listener.active)).toBe(true)
   })
@@ -379,6 +382,7 @@ describe('ai-turn-bridge', () => {
     const next = {...input(), turn: {...turn, turnId: 'NEXT'}, continuationOf: 'OTHER'}
     emit(1, serverTool('SSE-TURN_2_1'))
     await expect(callbacks.executeTurn(next)).rejects.toThrow(/续接/)
+    await expect(callbacks.executeTurn({...next, continuationOf:turn.turnId, scope:{...scope, runtimeInstanceId:'OTHER'}})).rejects.toThrow(/续接/)
     await expect(callbacks.executeTurn({...next, continuationOf: turn.turnId})).resolves.toMatchObject({
       serviceTurn: {pendingTurnId: 'SSE-TURN_2_1'},
     })

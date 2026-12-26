@@ -450,6 +450,8 @@ describe('项目策划附件与人工采纳', () => {
         expect(reviewPreview).toContain('原始工单要求')
         expect(reviewPreview).toContain('原节点需求')
         expect(reviewPreview).toContain('node.docx')
+        expect(reviewPreview).toContain('个人原件未核实')
+        expect(reviewPreview).toContain('送审输入')
         expect(reviewPreview).toContain('附件正文版本未核验')
         expect(approvalStatus).toBe(String(mode === 'acceptPlan'))
         expect(state.aiToolApprovalPending.value).toHaveLength(0)

@@ -213,6 +213,16 @@ it('submits the captured instance and step through the original command view', a
 
 const submission = {action:'submit', nextNode:[{NodeId:'N1', ExecUserList:[]}], flowObjectId:'WF1', stepId:'S1', flowId:'FM1', busRowid:'BUS1', formKey:'F1'}
 
+it.each(['submit','back'])('accepts an exact service ok receipt for %s without replay', async action => {
+  const {ds,http,command} = await fixture()
+  try {
+    http.result = 'ok'
+    await submitApprovalCommand(ds, {...submission, action, idea:'决定'})
+    expect(http.calls).toHaveLength(1)
+    expect(command.hasUnconfirmedSave).toBe(false)
+  } finally {ds.destroy()}
+})
+
 it('omits absent form parameters and does not send a synthetic form URL', async () => {
   const {ds, http} = await fixture()
   try {
@@ -285,7 +295,7 @@ it.each(['submit','back','forceBack','toCreator'])('preserves original opinion t
   } finally {ds.destroy()}
 })
 
-it.each([undefined, null, '', 'true', 1, 0, {}, {success:false}, {stepId:'other'}, false, 'http-error'])
+it.each([undefined, null, '', 'true', 'OK', 'ok ', 1, 0, {}, {success:false}, {stepId:'other'}, false, 'http-error'])
   ('retains the original command on unproven write result %j', async result => {
     const {ds, http, command} = await fixture()
     try {

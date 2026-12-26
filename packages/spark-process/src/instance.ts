@@ -37,7 +37,12 @@ export function readWorkflowInstance(run: ExecutionRow, steps: readonly Executio
     const id = key(row['rowid'])
     if (ids.has(id) || key(row['workflow_instance_id']) !== target.instanceId) throw Error('节点执行记录跨实例或重复')
     ids.add(id)
-    return `节点 ${key(row['node_id'])} ${status(row['status'])}（记录 ${id}）`
+    const retries = row['retry_count'], error = row['error_message'], output = row['output_params']
+    const note = typeof retries === 'number' && Number.isSafeInteger(retries) && retries >= 0 ? `重试 ${retries} 次` : '重试次数待核'
+    const reason = row['status'] !== 'FAILED' ? '' : typeof error === 'string' && error.trim()
+      ? `，失败原因 ${error.trim().slice(0,240)}` : '，失败原因不可见或未记录'
+    const result = Array.isArray(output) && output.length ? `输出定位 ${id}/output_params` : '输出待核'
+    return `节点 ${key(row['node_id'])} ${status(row['status'])}（记录 ${id}），${note}${reason}，${result}`
   })
-  return `实例 ${target.instanceId} ${status(run['status'])}。仅列本人可见记录。${lines.join('。') || '未查到可见节点，不能推定未执行'}。`
+  return `实例 ${target.instanceId} ${status(run['status'])}。仅列本人可见记录，人工任务未关联。${lines.join('。') || '未查到可见节点，不能推定未执行'}。`
 }

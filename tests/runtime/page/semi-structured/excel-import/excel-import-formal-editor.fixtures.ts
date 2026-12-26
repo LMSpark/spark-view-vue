@@ -9,6 +9,7 @@ import {RendererTree, FieldJson, FieldCheckbox, FieldText, FieldSelect, Renderer
 import {ElSelect, ElCheckbox, ElTabs} from 'element-plus'
 import {RendererTabs} from '@spark-appworks/spark-component'
 import {DataSpaceRuntimeApi} from '@spark-appworks/spark-data'
+import type {ExcelImportOrder} from '@/platform-adapters/resources/semi-structured/excel-import/import-command'
 import ExcelEditor from '@/views/features/data-platform/semi-structured/excel-import/ui/excel-import-editor-page.vue'
 import {createSingleExportLayout, readSingleExportLayout} from '@spark-appworks/spark-batch'
 import {ApiBackend} from '../../api-provider/api-provider.fixture'
@@ -38,8 +39,11 @@ export function installExcelEditorHooks(): void {
   })
   afterEach(() => {wrappers.splice(0).forEach(wrapper => wrapper.unmount()); config.global.stubs = original})
 }
-export async function open(importConfigId = 'E1',path='/editor',browseFiles?:PageServiceCapability['browseFiles']) {
-  const router = createRouter({history: createMemoryHistory(), routes: [{path, component: ExcelEditor, meta: {blueprintScenarioId: EXCEL}}, {path: '/other', component: {template: '<div>other</div>'}}]})
+type ImportSelection = Readonly<{browseFiles:PageServiceCapability['browseFiles'];importOrder:ExcelImportOrder}>
+export async function open(importConfigId = 'E1',path='/editor',selection?:PageServiceCapability['browseFiles']|ImportSelection) {
+  const browseFiles = typeof selection==='object' ? selection.browseFiles : selection
+  const importOrder = typeof selection==='object' ? selection.importOrder : undefined
+  const router = createRouter({history: createMemoryHistory(), routes: [{path, component: ExcelEditor, props:{importOrder}, meta: {blueprintScenarioId: EXCEL}}, {path: '/other', component: {template: '<div>other</div>'}}]})
   await router.push({path, query: {importConfigId}}); await router.isReady()
   const wrapper = mount(defineComponent({setup() {
     if (browseFiles) provideTestPageService(router).browseFiles = browseFiles

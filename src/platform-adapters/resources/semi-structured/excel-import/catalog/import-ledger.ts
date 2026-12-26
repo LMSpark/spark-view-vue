@@ -4,7 +4,7 @@
  * 边界：不使用方案行键关联批次，不发导入、作废或目标库直查。
  * AI用途：分别核原批次和本人可见的历史明细，原选择失效必须重开。
  */
-import type {DataRow} from '@spark-appworks/spark-data'
+import type {DataRow,DataView} from '@spark-appworks/spark-data'
 import {describeExcelImport} from '@spark-appworks/spark-batch'
 import {loadRegisteredCatalog,readRegisteredRecords} from '../../../../data-space/registered-table'
 import {readLowcodeExecutionProject} from '../../../../data-space/runtime'
@@ -14,12 +14,40 @@ import {LowcodeExcelImport} from '../resource'
 /** 列表与两次按键回读使用同一组字段，避免文件或状态漂移。 */
 export const importLogFields = ['rowid','batch_id','type','import_status','uploadFileName'] as const
 
+/** 原业务场景正式声明的日志外键，禁止直接暴露或读取保留的系统列。 */
+export type ExcelImportOrigin = Readonly<{
+  /** 本人当前正式业务查询。 */
+  view:DataView
+  /** 已登记为导入日志引用且允许读取的业务输出名。 */
+  logField:string
+  /** 复核外键映射及业务执行域。 */
+  assertCurrent():void
+}>
+
 /** 只在本人进入应用内的 Excel 目录后使用。每次打开都重新取得表登记和当次读取许可。 */
-export function captureExcelImportHistory(scenarioId: string, current: () => void) {
+export function captureExcelImportHistory(scenarioId: string, current: () => void, origin?: ExcelImportOrigin) {
+  origin?.assertCurrent()
+  const business = origin?.view, field = origin?.logField
+  const row = business?.currentRow
+  if (business && (!row || !field?.trim() || field.startsWith('lingma_sys_') || business.dataTable?.resourceType !== 'database-table' || !business.dataTable.modelBinding)) {
+    throw Error('请先选择已查询的正式业务行')
+  }
+  const proof = business && row && field ? business.captureReadRow(row,[...business.effectivePkFields,field]) : undefined
+  proof?.()
+  const logId = field ? row?.[field] : undefined
+  const rowKey = row && business.getPkKey(row)
+  if (business && (rowKey === undefined || typeof logId !== 'string' || !logId.trim() || logId.trim() !== logId)) {
+    throw Error('原业务行没有可核对的导入日志键')
+  }
   const execution = readLowcodeExecutionProject()
   const assertCurrent = () => {
     current()
     execution.assertCurrent()
+    origin?.assertCurrent()
+    proof?.()
+    if (business && (!row || !field || origin.view !== business || origin.logField !== field || business.currentRow !== row || business.getPkKey(row) !== rowKey ||
+      row[field] !== logId || business.hasEditingChanges() || business.dirtyTracking.hasPendingChanges() ||
+      business.hasUnconfirmedSave)) throw Error('原业务行或导入来源已变化')
     if (scenarioId !== LowcodeExcelImport.navigationScenarioId) throw Error('导入日志与原方案目录不在同一空间')
   }
   assertCurrent()
@@ -28,13 +56,13 @@ export function captureExcelImportHistory(scenarioId: string, current: () => voi
   return {
     assertCurrent,
     load: () => loadRegisteredCatalog(lookup,{
-      sourceName:'Base_ImportData_log', fields:[...importLogFields], equals:{type:'excel'},
+      sourceName:'Base_ImportData_log', fields:[...importLogFields], equals:{type:'excel',...(typeof logId === 'string' ? {rowid:logId,batch_id:logId} : {})},
     }),
     async inspect(file: Readonly<DataRow>, check: () => void) {
       const guard = () => {assertCurrent(); check()}
       guard()
       const id = file['rowid']
-      if (typeof id !== 'string' || file['batch_id'] !== id || file['type'] !== 'excel') throw Error('无法确认原 Excel 单文件日志')
+      if (typeof id !== 'string' || (business && id !== logId) || file['batch_id'] !== id || file['type'] !== 'excel') throw Error('无法确认原 Excel 单文件日志')
       return readRegisteredRecords({...lookup,assertCurrent:guard},{
         sourceName:'Base_ImportData_log_table',fields:['rowid','log_id','db_name','table_name','row_count'],
         equals:{log_id:id},single:false,

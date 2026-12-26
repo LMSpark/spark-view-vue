@@ -1,0 +1,93 @@
+/**
+ * @module app:resources/integration/report/output-command
+ * 职责：将业务主行与当前模板配对，按原执行域出件，独立查询成果摘要。
+ * 边界：目录只能核对来源。业务调用另行携带使用许可和存储策略。旧回执只读。
+ * AI用途：按业务键、版本与摘要复验，文件变化不能覆盖旧证据。
+ */
+import {DataSet,bindDataSetReadonlyCommandQuery,ensureDataSetResourceView} from '@spark-appworks/spark-data'
+import {captureReportOutput,type ReportOutputOrder} from '@spark-appworks/spark-report'
+import {isRecord} from '@spark-appworks/spark-utils'
+import {exactFileContentPath,exactFileName} from '../../../api/design/lowcode-file-identity'
+import {fingerprint} from '../../../api/request-input-shared'
+import {lowcodeApi,lowcodeHttp} from '../../../lowcode-http'
+import {isSuccessfulFileResponse,submitFileOperation} from '../../shared/file-operation'
+
+/** 同次复读的模板和主从模型，两者必须一并复查。 */
+type OutputSource = Readonly<{
+  /** 当前启用报表和数据空间。 */
+  source: Parameters<typeof captureReportOutput>[1]
+  /** 正式主表和可达关系。 */
+  scope: Parameters<typeof captureReportOutput>[2]
+}>
+
+/** 在实际业务行上检查模板适用性，用户确认后重新读取版本、关系和使用范围。 */
+export function prepareReportDelivery(order:ReportOutputOrder, initial:OutputSource, read:()=>Promise<OutputSource>) {
+  const original = captureReportOutput(order,initial.source,initial.scope)
+  const scope = lowcodeApi.readRequestScope(), identity = fingerprint(scope)
+  const tenant = lowcodeApi.session.get()?.enterprise.shortName
+  const scenarioId = initial.source.model, tenantId = scope.headers['tenant-id']
+  const previous = order.original
+  const {data,fileName} = original
+  exactFileName(fileName)
+  exactFileContentPath(data.savePath)
+  if (!scope.token || !tenantId || !tenant || initial.source.appId !== scope.headers['X-AppId']) throw Error('报表与原业务应用不符')
+  if (previous && (previous.tenantId !== tenantId || previous.identity !== original.identity)) throw Error('原成果归属或版本不符')
+  const guard = () => {
+    original.check()
+    if (order.original !== previous || fingerprint(lowcodeApi.readRequestScope()) !== identity ||
+      lowcodeApi.session.get()?.enterprise.shortName !== tenant) throw Error('原报表调用已失效')
+  }
+  guard()
+
+  const readHash = async () => {
+    guard()
+    const ds = DataSet.fromJson({scenarioId,tables:{}})
+    try {
+      const resource = {resourceType:'file',resourceId:'report:output'}
+      const view = ensureDataSetResourceView({dataSet:ds,resource,tableName:'ReportFile',
+        columns:[{name:'fileName',primary:true},{name:'sha256'}]})
+      view.queryConfig = {...view.queryConfig,pagination:'none'}
+      bindDataSetReadonlyCommandQuery(view,{resource,guard,derivedQueries:'bound-view-only',loadRows:async()=>{
+        guard()
+        const sha256 = await lowcodeApi.design.readFileHash({appType:data.saveType,customPath:data.savePath,fileName,isCrossEnterprise:false})
+        guard()
+        return [{fileName,sha256}]
+      }})
+      const result = await view.requestRefresh({defer:false})
+      guard()
+      const row = view.rows[0]
+      if (result.refreshStatus !== 'read' || view.rows.length !== 1 || row?.['fileName'] !== fileName ||
+        typeof row['sha256'] !== 'string') throw Error('原文件摘要未能回读')
+      view.captureReadRow(row,['fileName','sha256'])()
+      return original.verify(row['sha256'],tenantId,previous)
+    } finally {ds.destroy()}
+  }
+
+  return {reopen:!!previous, async execute() {
+    guard()
+    const fresh = await read()
+    guard()
+    const latest = captureReportOutput(order,fresh.source,fresh.scope)
+    if (latest.identity !== original.identity || JSON.stringify(fresh.scope) !== JSON.stringify(initial.scope)) throw Error('原模板或范围已变化')
+    if (!previous) {
+      await submitFileOperation({
+        order,resourceId:'report:export',scenarioId,target:data.reportid,check:guard,
+        send:async(headers,onTransportAttempt)=>{
+          const body = await lowcodeHttp.request<unknown>({url:'/api/File/report/export',method:'POST',data,headers,
+            retry:0,cache:false,meta:{rawEnvelope:true},onTransportAttempt})
+          if (!isSuccessfulFileResponse(body) || !isRecord(body['Result'])) throw Error('未取得出件回执')
+          return original.accept(body['Result'],tenant)
+        },
+      })
+    }
+    try {
+      const proof = await readHash()
+      guard()
+      order.receive(proof)
+      return previous ? '原成果摘要一致，未重新出件' : '出件已确认，文件摘要已回读'
+    } catch (cause) {
+      if (previous) throw cause
+      throw Error('出件已确认，原成果核验或交接未完成，禁止重复出件',{cause})
+    }
+  }}
+}

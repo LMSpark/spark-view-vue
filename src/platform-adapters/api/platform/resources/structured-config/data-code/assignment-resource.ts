@@ -88,8 +88,17 @@ export class BusinessCodeAssignmentResource{
      })
      if(attempted!==true)throw Error('缺少本次领码的传输证明')
      intentFor(row)
-     if(!isRecord(body)||body['Code']!==200||typeof body['Result']!=='string'||!body['Result'].trim())throw Error(isRecord(body)&&typeof body['Message']==='string'?body['Message']:'领码回执不是成功信封中的非空编码')
-     return{commandId:intent.id,rowId:intent.prepared.rowId,ruleId:intent.prepared.ruleId,code:body['Result'].trim()}
+     if(!isRecord(body)||body['Code']!==200||body['Type']!==undefined&&body['Type']!=='success')throw Error('领码回执未确认成功')
+     let code:string
+     if((body['Result']===undefined||body['Result']===null)&&intent.prepared.verifyAllocation){
+      // 字符串重载将候选编码放在 Message，只有本人原行、原规则的唯一分配记录能证明它是编码。
+      const candidate=text(body['Message'],'候选编码')
+      code=text(await intent.prepared.verifyAllocation(),'原分配编码')
+      if(intentFor(row)!==intent||code!==candidate)throw Error('领码回执与原分配记录不符')
+     }else{
+      code=text(body['Result'],'结果编码')
+     }
+     return{commandId:intent.id,rowId:intent.prepared.rowId,ruleId:intent.prepared.ruleId,code}
     }catch(error){
      // 只有传输层明确尚未进入适配器，才允许原命令在条件恢复后重新提交。
      if(attempted===false&&!intent.dispatched)throw error

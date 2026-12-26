@@ -82,9 +82,13 @@ it('reads the current choices on re-entry and never treats a rejected refresh as
     const filter = first.filterExpression
     const typeid = filter && 'value' in filter ? filter.value : undefined
     const entry = {rowid:'E', typeid, ordIdx:1, val:'0', txt:'旧选项'}
+    // 同时刷新八个视图，每个请求只取得自己过滤的原类型。
+    http.filterRows = (request,rows) => JSON.stringify(request.data).includes(String(typeid)) ? [...rows] : []
     http.records[model.metaName] = [entry]
     await load()
     expect(first.rows[0]?.['txt']).toBe('旧选项')
+    http.records[model.metaName] = [entry,{...entry,rowid:'F',txt:'同值不同名'}]
+    await expect(load()).rejects.toThrow('字典原值重复')
     http.records[model.metaName] = [{...entry,txt:'新选项'}]
     await load()
     expect(first.rows[0]?.['txt']).toBe('新选项')

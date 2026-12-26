@@ -39,15 +39,16 @@ describe('flow append user client', () => {
     expect(http.calls[0]?.params).toMatchObject({wfId: 'WF', upNodeId: 'N1', nodeId: 'N2'})
   })
 
-  it('posts FlowAddReceiveUser with body list', async () => {
+  it.each([true, 'ok'])('posts FlowAddReceiveUser with body list and confirms %j', async result => {
     const http = new FlowHttpStub()
+    http.postResult = result
     const client = createFlowAppendUserClient({http, scenarioId: 'E328', readScope: () => scope})
     await client.addReceiveUsers(context, ['U1:甲'])
     const post = http.calls.find(call => call.url === '/api/Flow/FlowAddReceiveUser')
     expect(post?.params).toEqual({stepId: 'STEP', wfId: 'WF'})
     expect(post?.data).toEqual(['U1:甲'])
   })
-  it.each([null, {}, 'ok'])('does not confirm unproven append result %j', async result => {
+  it.each([null, {}, 'OK', 'ok ', false])('does not confirm unproven append result %j', async result => {
     const http = new FlowHttpStub()
     http.postResult = result
     const client = createFlowAppendUserClient({http, scenarioId:'E328', readScope:() => scope})

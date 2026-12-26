@@ -5,6 +5,7 @@
  * AI用途：追踪请求受理、实时事件与前端工具回执分别对应哪一轮对话。
  */
 
+import { agentToolBindingKey } from '@spark-appworks/spark-ai/agent'
 import { parseJsonValue } from '@spark-appworks/spark-json-document'
 import type {
   AiAgentAppSseEvent,
@@ -66,13 +67,16 @@ export type AiAgentTurnBridgeOptions = Readonly<{
 export function createAiAgentTurnCallbacks(options: AiAgentTurnBridgeOptions = {}): AiAgentTurnCallbacks {
   const timeouts = readTimeouts(options)
   const toolBindings = new Map<string, LowcodeToolBinding>()
+  // 仅保留本回调内的身份摘要。回执丢失时即使再次请求续接，也不能把它变成新一轮。
+  const unresolved = new Map<string, string>()
   const continuations = new Map<string, LowcodeTurnCollector>()
 
   return {
     prepareSession: () => Promise.resolve(),
     executeTurn: async (input) => {
       if (input.continuationOf !== undefined) {
-        const key = toToolBindingKey(input.sessionId, input.continuationOf)
+        const key = agentToolBindingKey(input, input.continuationOf)
+        if (unresolved.has(key)) throw new Error(unresolved.get(key))
         const continuation = continuations.get(key)
         if (!continuation) throw new Error('lowcode Agent 续接缺少原轮次回传，禁止重新派发')
         continuations.delete(key)
@@ -81,6 +85,8 @@ export function createAiAgentTurnCallbacks(options: AiAgentTurnBridgeOptions = {
         return outcome.result
       }
 
+      const localKey = agentToolBindingKey(input, input.turn.turnId)
+      if (unresolved.has(localKey)) throw new Error(unresolved.get(localKey))
       const agentId = input.scope.businessRegistrationId.trim()
       const message = readCurrentUserMessage(input)
       if (agentId === '') throw new Error('lowcode Agent 缺少业务注册 ID，无法解析后端 agentId')
@@ -106,12 +112,12 @@ export function createAiAgentTurnCallbacks(options: AiAgentTurnBridgeOptions = {
       }
     },
     appendMessages: async (input) => {
-      const bindingKey = toToolBindingKey(input.sessionId, input.turn.turnId)
+      const bindingKey = agentToolBindingKey(input, input.turn.turnId)
+      if (unresolved.has(bindingKey)) throw new Error(unresolved.get(bindingKey))
       const binding = toolBindings.get(bindingKey)
       if (binding === undefined) {
         throw new Error(`lowcode Agent 工具回传缺少真实 turn 绑定：${input.turn.turnId}`)
       }
-      toolBindings.delete(bindingKey)
       const remaining = new Map(binding.toolNames)
       const toolResults = input.messages
         .filter(message => message.role === 'tool')
@@ -128,7 +134,9 @@ export function createAiAgentTurnCallbacks(options: AiAgentTurnBridgeOptions = {
         throw new Error('lowcode Agent 工具结果未覆盖原调用，未回传')
       }
 
+      toolBindings.delete(bindingKey)
       const {sessionId, pendingTurnId, acceptedTurnId} = binding.serviceTurn
+      const identity = `服务会话 ${sessionId} · 受理轮次 ${acceptedTurnId} · 工具轮次 ${pendingTurnId} · 调用号 ${[...binding.toolNames.keys()].join('、')}`
       let collector: LowcodeTurnCollector | undefined
       let sent = false
       try {
@@ -139,18 +147,21 @@ export function createAiAgentTurnCallbacks(options: AiAgentTurnBridgeOptions = {
           collector = createLowcodeTurnCollector(binding.input, timeouts, connection)
           collector.bind({sessionId, turnId: pendingTurnId}, binding)
         }
+        unresolved.set(bindingKey, `工具回传待核，勿重复提交 · ${identity}`)
         sent = true
         await lowcodeRealtime.appendAgentToolResults({
           sessionId,
           turnId: pendingTurnId,
           toolResults,
         })
+        unresolved.delete(bindingKey)
         if (collector) continuations.set(bindingKey, collector)
       } catch (error) {
         collector?.close()
         const status = sent ? '工具回传结果未确认，请核原操作，勿重复提交' : '未回传工具结果'
         const reason = error instanceof Error ? error.message : String(error)
-        throw new Error(`${status} · 服务会话 ${sessionId} · 受理轮次 ${acceptedTurnId} · 工具轮次 ${pendingTurnId} · ${reason}`, {cause: error})
+        if (sent) unresolved.set(bindingKey, `${status} · ${identity}`)
+        throw new Error(`${status} · ${identity} · ${reason}`, {cause: error})
       }
     },
   }
@@ -326,7 +337,7 @@ function retainToolBinding(
   if (outcome.result.serviceTurn === undefined) {
     throw new Error('lowcode Agent 工具调用缺少后端 pending turnId')
   }
-  bindings.set(toToolBindingKey(input.sessionId, input.turn.turnId), {
+  bindings.set(agentToolBindingKey(input, input.turn.turnId), {
     input,
     serviceTurn: outcome.result.serviceTurn,
     toolNames: outcome.toolNames,
@@ -419,10 +430,6 @@ function emitStreamEvent(input: AiAgentStreamTurnInput, type: 'delta' | 'result'
       turnId: input.turn.turnId,
     },
   })
-}
-
-function toToolBindingKey(sessionId: string, turnId: string): string {
-  return `${sessionId}\u0000${turnId}`
 }
 
 function readText(value: unknown): string | undefined {

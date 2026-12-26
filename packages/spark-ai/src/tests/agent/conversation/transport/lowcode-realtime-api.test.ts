@@ -2,6 +2,7 @@ import type { HttpResponse, RequestConfig } from '@spark-appworks/spark-utils'
 import { HttpClientBase } from '@spark-appworks/spark-utils'
 import { describe, expect, it } from 'vitest'
 
+import {agentToolBindingKey} from '../../../../agent/conversation/transport/transport-turn'
 import { LowcodeRealtimeApi } from '../../../../agent/conversation/transport/lowcode-realtime-api'
 
 class RealtimeFixtureHttpClient extends HttpClientBase {
@@ -251,4 +252,13 @@ describe('LowcodeRealtimeApi', () => {
       appType: 'all',
     })
   })
+})
+
+it('隔离相同本地轮次的会话和运行实例，缺键拒绝配对', () => {
+  const scope = {businessRegistrationId:'A',businessInstanceId:'B',instanceId:'I',runtimeInstanceId:'R'}
+  const binding = {sessionId:'S',scope}
+  const key = agentToolBindingKey(binding,'T')
+  expect(agentToolBindingKey({...binding,sessionId:'X'},'T')).not.toBe(key)
+  expect(agentToolBindingKey({...binding,scope:{...scope,runtimeInstanceId:'RR'}},'T')).not.toBe(key)
+  expect(() => agentToolBindingKey(binding,' ')).toThrow('不完整')
 })

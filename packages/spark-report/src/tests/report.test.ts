@@ -1,6 +1,6 @@
 import {expect,it,vi} from 'vitest'
 import {DataSet, DataViewLocalQuery} from '@spark-appworks/spark-data'
-import {describeReportScope,readReportOutputSource,readReportVersionLink,readReportVersionSet,assertReportVersionScope,captureReportDeletionReadback,commitReportChangesAndRead,isReportVersionActive} from '../index'
+import {captureReportOutput,describeReportScope,readReportOutputSource,readReportVersionLink,readReportVersionSet,assertReportVersionScope,captureReportDeletionReadback,commitReportChangesAndRead,isReportVersionActive} from '../index'
 
 it('refuses readback in another report instance before submitting the original',async()=>{
   const open=()=>DataSet.fromJson({scenarioId:'R',tables:{Report:{columns:[{name:'key',type:'string',isPrimaryKey:true}],views:{default:{autoLoad:false}}}}})
@@ -129,7 +129,7 @@ const edge = {parentModelId:'A',childModelId:'B'}
 it('describes the selected business key and reachable detail models independently of catalog rows',()=>{
   const other = {...line,id:'C',name:'Other'}
   expect(describeReportScope([main,line,other,{...main,id:'D',name:'List',sourceType:'数组'}],[edge]))
-    .toEqual({model:'Order',key:'orderId',details:['Line']})
+    .toEqual({modelId:'A',model:'Order',key:'orderId',details:['Line']})
 })
 it('rejects ambiguous roots, missing keys and incomplete or cyclic descendants',()=>{
   expect(()=>describeReportScope([main,{...line,businessMain:true}],[])).toThrow('唯一')
@@ -138,4 +138,35 @@ it('rejects ambiguous roots, missing keys and incomplete or cyclic descendants',
   expect(()=>describeReportScope([main],[edge])).toThrow('明细')
   expect(()=>describeReportScope([main,line],[edge,{parentModelId:'B',childModelId:'A'}])).toThrow('明细')
   expect(()=>describeReportScope([main,line],[edge,edge])).toThrow('明细')
+})
+
+it('核对原行、模板、存储目录和再读字节，换行、换件或换企业即失效',async()=>{
+  const ds=DataSet.fromJson({scenarioId:'D1',tables:{Order:{
+    resourceType:'database-table',resourceId:'orders',modelBinding:{modelId:'M1',modelName:'Order'},
+    columns:[{name:'orderId',type:'string',isPrimaryKey:true}],views:{default:{autoLoad:false}},
+  }}})
+  const business=ds.getView('Order')!
+  business.bindQueryExecutor({executeQuery:async view=>DataViewLocalQuery.readonlyResult({
+    view,primaryKey:'orderId',params:{},fields:new Set(['orderId']),rows:[{orderId:'O1'},{orderId:'O2'}],serverTotal:2,guard:()=>undefined,
+  })})
+  await business.refresh()
+  business.setCurrentRow(business.rows[0]!)
+  const order={business,rowId:'O1',reportId:'R1',version:'V1',saveType:'upload',savePath:'original/01',
+    format:'pdf' as const,assertCurrent:()=>undefined,receive:()=>undefined}
+  try {
+    const source={id:'R1',version:'V1',model:'D1',name:'单据',appId:'APP',appName:'应用'}
+    const scope=describeReportScope([{...main,id:'M1'}],[])
+    const result=captureReportOutput(order,source,scope)
+    expect(result.data).toMatchObject({rowid:'O1',reportid:'R1',isCrossEnt:false})
+    const response={state:'success',fileName:'O1.pdf',filePath:'tenant/original/01/O1.pdf'}
+    expect(result.accept(response,'tenant')).toBe('O1.pdf')
+    expect(()=>result.accept(response,'other')).toThrow()
+    const proof=result.verify('a'.repeat(64),'T')
+    expect(()=>result.verify('b'.repeat(64),'T',proof)).toThrow()
+    expect(()=>result.verify(proof.sha256,'OTHER',proof)).toThrow()
+    expect(()=>captureReportOutput({...order,savePath:'a/../b'},source,scope)).toThrow()
+    expect(()=>captureReportOutput(order,{...source,version:'V2'},scope)).toThrow()
+    business.setCurrentRow(business.rows[1]!)
+    expect(()=>result.check()).toThrow()
+  } finally {ds.destroy()}
 })

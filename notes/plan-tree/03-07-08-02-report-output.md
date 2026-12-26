@@ -30,9 +30,9 @@
 
 | 交付项 | 已有功能与源码 | 优先动作 | 缺口或未证条件 | 建设与接收 |
 | --- | --- | --- | --- | --- |
-| [03-07-08-02-01](#03-07-08-02-01) 选择模板 | 报表头、所属应用、启用版本和数据空间已独立核对。按 version_dataid 读模型与关系，列唯一主表、业务主键和可达明细，拒绝缺失、循环和重复路径。[output-source.ts 54](../../packages/spark-report/src/output-source.ts#L54)、[report-management-page.vue 218](../../src/views/features/integration/report/ui/report-management-page.vue#L218)、[output-source.ts 85](../../packages/spark-report/src/output-source.ts#L85)、[output-scope.ts 20](../../packages/spark-report/src/output-scope.ts#L20)、[output-scope.ts 13](../../src/platform-adapters/resources/integration/report/output-scope.ts#L13)、[report-management-page.vue 225](../../src/views/features/integration/report/ui/report-management-page.vue#L225)、[report-management-page.create-and-recovery.test.ts 466](../../tests/runtime/application/report/report-management-page.create-and-recovery.test.ts#L466) | 验证复用 | 模板选择方还需从实际业务页带入获准的单据键，核同版模板和参数适用性。设计元数据不能代替业务查询许可。 | 使用人从单据选模板，按同版主键和可达明细确认范围 |
-| [03-07-08-02-02](#03-07-08-02-02) 生成正式成果 | File/report/export 可按 reportid 和一条业务 rowid 递归查明细，接受 saveType、savePath 与格式。当前报表目录没有获准单据、存储位置或实际派发。[endpoints.ts 1003](../../backend-api-contracts/endpoints.ts#L1003)、[output-source.ts 54](../../packages/spark-report/src/output-source.ts#L54)、[output-scope.ts 20](../../src/platform-adapters/resources/integration/report/output-scope.ts#L20) | 补齐功能 | 业务方给出首个可导出的原记录和存储策略。报表方核一次生成可追踪的请求与目标版本，按实际业务记录核完整明细。 | 核获准单据及各层明细。接收人按原次取得可复核版本，不从本页列表造输入 |
-| [03-07-08-02-03](#03-07-08-02-03) 交付与再访问 | 出件返回 state、fileName、filePath。同一存储位置按业务键和格式命名，重复出件可能覆盖。现有读文件入口不能单独证明原成果。[endpoints.ts 1003](../../backend-api-contracts/endpoints.ts#L1003)、[file-resource-adapter.ts 793](../../packages/spark-data/src/query/file-resource-adapter.ts#L793) | 核定合同 | 报表和文件方核产物不可变引用或等价版本证明，再由接收人独立打开。二次出件后比对旧版，撤权后旧入口与新实例均须拒绝。 | 按原生成任务记录产物版本，接收方独立打开，撤权后再次核验 |
+| [03-07-08-02-01](#03-07-08-02-01) 选择模板 | 报表页接收原业务 DataView 的单次调用，核正式主键、所属应用、模型与启用版本，再核关联范围。使用许可由原业务调用检查，切行、换版或撤权拒绝。[output.ts 50](../../packages/spark-report/src/output.ts#L50)、[report-management-page.vue 251](../../src/views/features/integration/report/ui/report-management-page.vue#L251) | 验证复用 | 具体业务宿主须把获准模板、业务视图、授权复核和存储范围传到页面。普通报表目录仅核来源，不能自行选择数据行或代授使用权。 | 使用人从单据选模板，按同版主键和可达明细确认范围 |
+| [03-07-08-02-02](#03-07-08-02-02) 生成正式成果 | 原业务确认后由独立 DataTable 命令经 DataView 提交 reportid、rowid、存储目录与格式。仅限本企业，服务查明细。响应逐项核 state、fileName、filePath，回包冲突或未知均禁止重发。[file-operation.ts 31](../../src/platform-adapters/resources/shared/file-operation.ts#L31)、[output-command.ts 76](../../src/platform-adapters/resources/integration/report/output-command.ts#L76)、[report-management-page.create-and-recovery.test.ts 495](../../tests/runtime/application/report/report-management-page.create-and-recovery.test.ts#L495) | 补齐功能 | 用获准单据和部署有效的独立存储目录验证整单明细。导出请求不带预期版本，前端重查不能证明服务在并发换版时使用了原版。 | 核获准单据及各层明细。接收人按原次取得可复核版本，不从本页列表造输入 |
+| [03-07-08-02-03](#03-07-08-02-03) 交付与再访问 | 独立文件查询读取 SHA-256，核企业与原业务身份后交回证据。重开传原证据只读复核，换件、换域或撤权拒绝。出件已确认但回读失败单独报告。[output-command.ts 42](../../src/platform-adapters/resources/integration/report/output-command.ts#L42)、[lowcode-design-api.ts 195](../../src/platform-adapters/api/design/lowcode-design-api.ts#L195)、[output.ts 81](../../packages/spark-report/src/output.ts#L81) | 核定合同 | 具体接收人还需保存并再次提供原证据。核二次生成后原版本仍可取、独立下载及撤权。摘要能发现覆盖，不能恢复被覆盖文件，也不能证明首次回读前未换件。 | 按原生成任务记录产物版本，接收方独立打开，撤权后再次核验 |
 
 2026-12-21 [第 1271 批](../data-space-retirement-ledger.md#appworks-report-delete-1271)（03-07-08-02-01）复用[报表和版本管理](03-07-03-reports.md#03-07-03-01)的原键核对。删除回执与目录一致性分开验收。生成报告和交付产物仍待正式引擎合同。
 
@@ -54,6 +54,8 @@
 2026-12-22 [第 1284 批](../data-space-retirement-ledger.md#appworks-connections-1284)（01、02、03，本地复核，合并回归通过）。核对出件来源增加按原键独立读应用及版本键复核。未接业务行正式写入、产物版本和授权再访问。
 
 ## 验收标准
+
+2026-12-27 [第 1302 批](../data-space-retirement-ledger.md#appworks-local-integration-1302)（01、02、03，本地子步骤已验）。从原业务视图核模板，验证出件、只读复查及拒绝重发。见上表各项的实现、接收方与未证条件。
 
 2026-12-22 [第 1281 批](../data-space-retirement-ledger.md#appworks-joins-1281)（本地联验）。01。[报表包](../../packages/spark-report/src/version-scope.ts#L30)统一当前报表与总目录的版本归属、原键和启用状态。历史版本在重复启用或状态无效时拒绝展示，可只读恢复。模型绑定仍核原报表及版本集合，确认后不重写。模板适用范围、参数与正式出件仍待引擎合同。
 

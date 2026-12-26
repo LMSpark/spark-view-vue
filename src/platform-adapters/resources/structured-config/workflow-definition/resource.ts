@@ -5,6 +5,7 @@
  * AI用途：变更状态或版本前复读正式定义，保存后按原键核对目录与编辑结果。
  */
 import {RequestState,withQueryView,type DataSet,type DataView,type DataRow} from '@spark-appworks/spark-data'
+import {checkWorkflowInFlight} from './instance'
 import {lowcodeApi} from '../../../lowcode-http'
 import {loadLowcodeRuntimeScenario} from '../../../data-space/runtime'
 
@@ -78,6 +79,7 @@ export class LowcodeWorkflowDefinition {
       if(fresh.editActionState(current)!=='enabled'||fields.some(key=>!Object.is(row[key],draft[key])&&fresh.fieldAccess(current,key).write!=='allowed'))
         throw Error('当前查询不允许修改定义或目标字段')
     })
+    await checkWorkflowInFlight(editor,id,check)
     return check
   }
 

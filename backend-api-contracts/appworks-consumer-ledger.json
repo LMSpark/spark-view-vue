@@ -8,9 +8,9 @@
     "pathCandidateCount compares case-sensitive shapes with whole parameter segments only, methodCandidateCount further requires an explicit literal method on the same request object.",
     "dispatches are observed literal arguments to private methods, not all possible runtime values. No entry proves a request or permission."
   ],
-  "consumerCount": 254,
+  "consumerCount": 256,
   "directUnmatchedCount": 102,
-  "productionConsumerCount": 79,
+  "productionConsumerCount": 81,
   "consumers": [
     {
       "expression": "/api/ai-agent/create",
@@ -141,40 +141,40 @@
     {
       "expression": "/api/ai/turns",
       "sourceFile": "packages/spark-ai/src/tests/agent/conversation/transport/lowcode-realtime-api.test.ts",
-      "sourceLine": 21,
+      "sourceLine": 22,
       "scope": "test"
     },
     {
       "expression": "/api/message/offlineMessages",
       "sourceFile": "packages/spark-ai/src/tests/agent/conversation/transport/lowcode-realtime-api.test.ts",
-      "sourceLine": 110,
+      "sourceLine": 111,
       "scope": "test",
       "method": "POST"
     },
     {
       "expression": "/api/message/confirmMessages",
       "sourceFile": "packages/spark-ai/src/tests/agent/conversation/transport/lowcode-realtime-api.test.ts",
-      "sourceLine": 135,
+      "sourceLine": 136,
       "scope": "test",
       "method": "POST"
     },
     {
       "expression": "/api/sse/connect",
       "sourceFile": "packages/spark-ai/src/tests/agent/conversation/transport/lowcode-realtime-api.test.ts",
-      "sourceLine": 172,
+      "sourceLine": 173,
       "scope": "test"
     },
     {
       "expression": "/api/ai/turns",
       "sourceFile": "packages/spark-ai/src/tests/agent/conversation/transport/lowcode-realtime-api.test.ts",
-      "sourceLine": 197,
+      "sourceLine": 198,
       "scope": "test",
       "method": "POST"
     },
     {
       "expression": "/api/ai/sessions/S1/turn/append",
       "sourceFile": "packages/spark-ai/src/tests/agent/conversation/transport/lowcode-realtime-api.test.ts",
-      "sourceLine": 202,
+      "sourceLine": 203,
       "scope": "test",
       "method": "POST"
     },
@@ -1508,13 +1508,13 @@
     {
       "expression": "/api/DataOperation/GetData",
       "sourceFile": "src/platform-adapters/api/platform/resources/structured-config/dictionary/tests/workspace.fixture.ts",
-      "sourceLine": 38,
+      "sourceLine": 39,
       "scope": "test"
     },
     {
       "expression": "/api/DataOperation/BatchTableOperateRequestByCRUD",
       "sourceFile": "src/platform-adapters/api/platform/resources/structured-config/dictionary/tests/workspace.fixture.ts",
-      "sourceLine": 63,
+      "sourceLine": 65,
       "scope": "test"
     },
     {
@@ -1662,6 +1662,24 @@
       "sourceLine": 15,
       "scope": "app-composition",
       "pathCandidateCount": 1
+    },
+    {
+      "expression": "/api/File/report/export",
+      "sourceFile": "src/platform-adapters/resources/integration/report/output-command.ts",
+      "sourceLine": 76,
+      "scope": "app-composition",
+      "method": "POST",
+      "pathCandidateCount": 1,
+      "methodCandidateCount": 1
+    },
+    {
+      "expression": "/api/File/importExcel",
+      "sourceFile": "src/platform-adapters/resources/semi-structured/excel-import/import-command.ts",
+      "sourceLine": 48,
+      "scope": "app-composition",
+      "method": "POST",
+      "pathCandidateCount": 1,
+      "methodCandidateCount": 1
     },
     {
       "expression": "/api/File/excel-transform/layout/preview",

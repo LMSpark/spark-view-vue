@@ -58,15 +58,16 @@ it('refreshes other named views after an earlier denial and rejects a stale call
   const modelName='_Base_DictData'
   const data=DataSet.fromJson({scenarioId:'dictionary',tables:{[modelName]:{
     modelBinding:{modelName,modelId:'entry'},views:{default:{autoLoad:false},a:{autoLoad:false},b:{autoLoad:false}},
-    columns:['rowid','txt','val'].map(name=>({name,type:'string',isPrimaryKey:name==='rowid'})),
+    columns:['rowid','typeid','txt','val'].map(name=>({name,type:'string',isPrimaryKey:name==='rowid'})),
   }}})
   const first=data.getView(modelName,'a')!, second=data.getView(modelName,'b')!
   let rejected=false
   try {
+    for(const view of [first,second])view.filterExpression={field:'typeid',operator:'eq',value:'T'}
     for(const view of [first,second])view.bindQueryExecutor({executeQuery:async()=>{
       if(rejected && view===first)throw Error('读取被拒绝')
       return {
-        rows:[{rowid:'E',txt:rejected?'新选项':'旧选项',val:'0'}],total:1,countReported:true,
+        rows:[{rowid:'E',typeid:'T',txt:rejected?'新选项':'旧选项',val:'0'},{rowid:'D',typeid:'T',txt:'旧选项',val:0}],total:2,countReported:true,
         resultPrimaryKey:'rowid',rowKey:row=>row['rowid'],assertIdentity:()=>undefined,
         readFieldAccess:()=>'visible',fieldAccess:()=>({read:'visible',write:'denied',component:'readonly',required:false,writeMode:'readonly'}),
         addActionState:()=>'hidden',editActionState:()=>'hidden',deleteActionState:()=>'hidden',

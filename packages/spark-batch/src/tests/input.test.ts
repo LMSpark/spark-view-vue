@@ -48,3 +48,14 @@ it('rejects incomplete or misattributed input and unsupported files', async () =
     {rules:input().rules.map(row=>({...row,config_id:'orphan'}))},
   ]) await expect(original.compare({...input(),...change})).rejects.toThrow()
 })
+
+it('核原方案、工作簿、参数及二级值后才交派发，不把缺失外部值补成可执行命令',async()=>{
+  const runtime = {params:'{"n":1}', values:'{"dict":{"enabled":1}}'}
+  const source = {...input(),runtime}
+  const original = await ExcelImportInput.capture(source)
+  expect(await original.prepareImport(source)).toEqual({encodingId:'E1',file:source.file,...runtime})
+  for (const patch of [{params:'{}'},{values:'{}'},{params:'[]'},{values:'{"a":2}'}]) {
+    await expect(original.prepareImport({...source,runtime:{...runtime,...patch}})).rejects.toThrow()
+  }
+  await expect(original.prepareImport({...source,file:new File(['two'],'订单.xlsx')})).rejects.toThrow('工作簿')
+})

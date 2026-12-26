@@ -40,7 +40,7 @@ export function installReportPageLifecycle() {
   })
 }
 
-export async function open() {
+export async function open(output?:import('@spark-appworks/spark-report').ReportOutputOrder) {
   const {default: ReportManagementPage} = await import('@/views/features/integration/report/ui/report-management-page.vue')
   const tool = new PageTool({pageId: 'report-test'})
   tool.hydrateFileText('rule.json', rule)
@@ -50,13 +50,14 @@ export async function open() {
   const f = await createReportRuntime(scenario, undefined, tool)
   runtimes.push(f.runtime)
   state.runtime = f.runtime
+  const host = output ? defineComponent({setup:()=>()=>h(ReportManagementPage,{output})}) : ReportManagementPage
   const clean = defineComponent({render: () => h('div', 'clean')})
   const router = createRouter({history: createMemoryHistory(), routes: []})
   const dynamic = createDynamicRouter({router, pageComponent: clean,
     loadNavigation: async () => ({id: 'root', title: 'Root', childPlacement: 'header', items: [
       {id: 'report', title: '报表', path: '/report', itemKind: 'system-page'},
       {id: 'clean', title: 'Clean', path: '/clean', itemKind: 'system-page'},
-    ]}), componentMap: {'/report': ReportManagementPage, '/clean': clean}})
+    ]}), componentMap: {'/report': host, '/clean': clean}})
   await dynamic.registerRoutes()
   await router.push('/report')
   const wrapper = mount(defineComponent({setup: () => {provideTestPageService(router); return () => h(RouterView)}}), {

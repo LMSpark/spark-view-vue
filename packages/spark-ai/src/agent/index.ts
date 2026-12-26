@@ -318,6 +318,7 @@ export type {
 // ── 8. APP turn 回调契约与类型 ──────────────────────────────
 
 export {
+  agentToolBindingKey,
   createAiAgentTransportTurn,
 } from './conversation/transport/transport-turn'
 

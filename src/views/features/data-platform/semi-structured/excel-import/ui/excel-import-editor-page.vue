@@ -11,6 +11,7 @@ AI用途：按目标方案定位映射和布局，先处理原表未提交输入
     <p v-if="missing" role="alert">当前方案不存在</p>
     <p v-if="unconfirmed" role="status">存在尚未确认的保存结果，请通过原保存入口核验。</p>
     <p v-if="recoveryNotice" role="status">{{ recoveryNotice }}</p>
+    <RendererButton v-if="importOrder && treeHost?.canSubmit()" label="按原方案正式导入" :disabled="busy" @click="treeHost?.submit()" />
     <SparkPageRenderer v-if="ready && validTarget && treeRuntime && treeHost" :page-runtime="treeRuntime"
       :route-snapshot="routeSnapshot" :host="treeHost" />
   </section>
@@ -30,6 +31,7 @@ import treeScript from './design-tool/script.js?raw'
 import treeStyle from './design-tool/style.css?raw'
 import * as SparkComponent from '@spark-appworks/spark-component'
 import type {ExcelImportInput} from '@spark-appworks/spark-batch'
+import {submitExcelImport,type ExcelImportOrder} from '@/platform-adapters/resources/semi-structured/excel-import/import-command'
 import {captureExcelInputScope, reviewExcelInput} from '@/platform-adapters/resources/semi-structured/excel-import/input-review'
 import {LowcodeExcelImport} from '@/platform-adapters/resources/semi-structured/excel-import/resource'
 import {resolveExecutionProjectId} from '@/platform-adapters/application-access/application-scope'
@@ -47,8 +49,8 @@ import ExcelTransformRulesPane from './excel-import-transform-rules-pane.vue'
 
 import ExcelImportSheetLayoutPane from './excel-import-sheet-layout-pane.vue'
 import {ExcelPhysicalFieldDirectory} from '@/platform-adapters/resources/semi-structured/excel-import/metadata/physical-fields'
-const {PAGE_RUNTIME, SparkPageRenderer, SparkComponentRenderer, useSparkComponent} = SparkComponent
-const props = defineProps<{schemeRowid?: string}>(), route = useRoute()
+const {PAGE_RUNTIME, RendererButton, SparkPageRenderer, SparkComponentRenderer, useSparkComponent} = SparkComponent
+const props = defineProps<{schemeRowid?: string;importOrder?:ExcelImportOrder|undefined}>(), route = useRoute()
 const routeSnapshot = computed(() => capturePageRoute(route))
 const treeRuntime=shallowRef<PageRuntime>()
 const treeHost=shallowRef<ReturnType<typeof makeTreeHost>>()
@@ -186,7 +188,13 @@ function makeTreeHost(runtime:PageRuntime){
     title: draftPending.value ? '请先保存或取消修改，再核对导入输入' : ((!previewTarget.value || previewTarget.value === selectedNode.value) && result.value) || summary.value || '尚未固定待导入工作簿',
     description: (result.value && summary.value ? summary.value + '。' : '') + '固定和复核仅在本地比较工作簿。预检和试算会上传工作簿。试算另发送解析明细与规则，不含引用替换、父键注入和过滤，不执行导入。',
   })
-  async function reviewInput(compare: boolean, preview = false, trial = false) {
+  const submitted = ref(false)
+  let fixedOrder: ExcelImportOrder | undefined
+  const canSubmit = () => !!baseline.value && !!fixedOrder && fixedOrder === props.importOrder && !submitted.value && !reviewState().disabled
+  async function reviewInput(compare: boolean, mode: 'review'|'preview'|'trial'|'submit' = 'review') {
+    const trial = mode === 'trial', preview = mode === 'preview' || trial, submit = mode === 'submit'
+    const order = props.importOrder
+    if (submit && !canSubmit()) return
     if (reviewState().disabled || compare !== !!baseline.value) return
     const selected = selectedNode.value, node = selected?.['rowid']
     if (preview && (!layoutEnabled.value || typeof node !== 'string' || !node)) return
@@ -201,6 +209,8 @@ function makeTreeHost(runtime:PageRuntime){
       const check = () => {
         assertCurrent()
         assertInputScope()
+        if (order !== props.importOrder || (original && fixedOrder !== order) || (order && order.schemeId !== schemeId)) throw Error('原导入任务已变化')
+        order?.assertCurrent()
         if (design.destroyed || directory.destroyed || importConfigId.value !== schemeId || target !== view(schemeTable)
           || (preview && selectedNode.value !== selected) || draftPending.value || queryError.value || baseline.value !== original) throw Error('导入配置已变化，请重新核对')
         assertRow()
@@ -208,14 +218,19 @@ function makeTreeHost(runtime:PageRuntime){
       check()
       const service = SparkComponent.consumeRequiredPageService(sparkConsume, 'excel-import-editor-page')
       if (!service.browseFiles) throw Error('当前设计器不支持选择文件')
-      const files = await service.browseFiles({title:trial ? '上传工作簿并发送当前节点的解析明细与规则试算' : preview ? '上传工作簿并预检当前节点版式' : compare ? '重选工作簿进行复核' : '选择待导入工作簿',accept:'.xls,.xlsx',multiple:false})
+      const files = await service.browseFiles({title:submit ? '确认选择原工作簿后将正式导入业务数据' : trial ? '上传工作簿并发送当前节点的解析明细与规则试算' : preview ? '上传工作簿并预检当前节点版式' : compare ? '重选工作簿进行复核' : '选择待导入工作簿',accept:'.xls,.xlsx',multiple:false})
       check()
       if (!files.length) return
       const file = files[0]?.file
       if (!file || files.length !== 1) throw Error('请只选择一个工作簿')
-      const review = await reviewExcelInput({catalog:directory,design,schemeId,file,original,check,...(preview && typeof node === 'string' ? {previewNode:node,trial} : {})})
+      const review = await reviewExcelInput({catalog:directory,design,schemeId,file,original,check,submit,...(order ? {runtime:{params:order.params,values:order.values}} : {}),...(preview && typeof node === 'string' ? {previewNode:node,trial} : {})})
       check()
-      if (!original) {
+      if (submit) {
+        if (!order || !review.prepared) throw Error('未准备原导入命令')
+        submitted.value = true
+        result.value = await submitExcelImport(order,review.prepared,{scenarioId:scene,check})
+      } else if (!original) {
+        fixedOrder = order
         baseline.value = review.baseline
         summary.value = `已固定 ${file.name}，${review.nodes} 个节点、${review.fields} 条映射、${review.rules} 条规则`
       } else if (review.preview) {
@@ -227,7 +242,7 @@ function makeTreeHost(runtime:PageRuntime){
       }
     })
   }
-  return {runtime,assertCurrent,async invoke(command:string,input:unknown){
+  return {runtime,assertCurrent,canSubmit,submit:()=>reviewInput(true,'submit'),async invoke(command:string,input:unknown){
     assertCurrent()
     if(command==='excel.design.connect')return {
       reviewState,
@@ -304,7 +319,7 @@ function makeTreeHost(runtime:PageRuntime){
       return undefined
     }
     if (command === 'excel.design.previewInput' || command === 'excel.design.trialInput') {
-      await reviewInput(true, true, command === 'excel.design.trialInput')
+      await reviewInput(true, command === 'excel.design.trialInput' ? 'trial' : 'preview')
       return undefined
     }
     if (command === 'excel.design.releaseInput') {

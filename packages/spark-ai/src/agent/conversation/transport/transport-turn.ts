@@ -39,3 +39,13 @@ export function createAiAgentTransportTurn(
     }),
   }
 }
+
+/** 原调用的本地归属键，只在同一回调生命周期内配对，不代替服务端会话或轮次。 */
+export function agentToolBindingKey(input: Pick<AiAgentStreamTurnInput, 'scope' | 'sessionId'>, turnId: string): string {
+  const {scope, sessionId} = input
+  const parts = [scope.businessRegistrationId, scope.businessInstanceId, scope.instanceId, scope.runtimeInstanceId, sessionId, turnId]
+  if (parts.some(part => typeof part !== 'string' || !part.trim() || part.trim() !== part)) {
+    throw new Error('工具回传的业务实例、运行实例、会话或轮次不完整')
+  }
+  return JSON.stringify(parts)
+}

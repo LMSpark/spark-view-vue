@@ -34,6 +34,8 @@ type Selection = Readonly<{
   sourceName: string
   /** 必须都是未计算且可读的原字段，包含 rowid。 */
   fields: string[]
+  /** 仅在存在唯一原生输出且本人可读时交给消费方，不能用作过滤或主键。 */
+  optionalFields?: readonly string[]
   /** 必填精确过滤，多个条件同时生效。 */
   equals: Readonly<Record<string,string>>
   /** 同一原对象需要重复读取时，在每次查询前核登记，不对不同来源要求同库。 */
@@ -66,7 +68,13 @@ async function assembleRegisteredTable(lookup: Lookup, selection: Omit<Selection
     || !model.sourceId.trim() || !model.sourceTableId.trim() || model.primaryKey !== 'rowid') {
     throw Error('原记录缺少有效模型、来源登记或原键')
   }
-  const projection = fields.map(name => {
+  const optional = (selection.optionalFields ?? []).filter(name => {
+    const matches = model.fields.filter(item=>item.canonicalName === name && item.output)
+    const field = matches[0]
+    return !fields.includes(name) && matches.length === 1 && !!field?.id && field.modelId === model.id &&
+      !field.computed && field.name === name && !field.primaryKey
+  })
+  const projection = [...fields,...optional].map(name => {
     const outputs = model.fields.filter(item => item.canonicalName === name && item.output)
     const field = outputs[0]
     if (outputs.length !== 1 || !field?.id || field.modelId !== model.id || field.computed
@@ -80,7 +88,7 @@ async function assembleRegisteredTable(lookup: Lookup, selection: Omit<Selection
     scenarioId,resourceRelations:[],viewCascades:[],
     tables:{original:{modelBinding:{modelId:model.id,modelName:model.name},views:{default:{
       autoLoad:false,autoCurrentFirst:false,autoSelectFirst:false,pageSize:mode === 'catalog' ? 20 : mode === 'single' ? 2 : 100,
-      queryConfig:{fields,cacheType:'none',pagination:'paged',allPages:mode === 'details'},
+      queryConfig:{fields:[...fields,...optional],cacheType:'none',pagination:'paged',allPages:mode === 'details'},
       // 来源类型和原对象键始终参与查询。页面筛选只允许在此范围内追加条件。
       sortExpression:[{field:'rowid',direction:'asc'}],scopeFilter:{logic:'and',filters},
     }}}},
@@ -91,7 +99,7 @@ async function assembleRegisteredTable(lookup: Lookup, selection: Omit<Selection
     if (!view || diagnostics.length || view.dataTable?.resourceType !== 'database-table') throw Error('原记录查询未装配完成')
     assertCurrent()
     if (mode === 'catalog') dataSet.bindFormalQueryGuard(assertCurrent)
-    return {dataSet,view,filters}
+    return {dataSet,view,filters,optional}
   } catch (error) {
     dataSet.destroy()
     throw error
@@ -108,7 +116,7 @@ export async function loadRegisteredCatalog(lookup: Lookup, selection: Omit<Sele
 export async function readRegisteredRecords<T>(lookup: Lookup, selection: Selection, consume: (rows: ReadonlyArray<Readonly<DataRow>>) => T) {
   const {assertCurrent} = lookup
   const {fields,single} = selection
-  const {dataSet,view,filters} = await assembleRegisteredTable(lookup,selection,single ? 'single' : 'details')
+  const {dataSet,view,filters,optional} = await assembleRegisteredTable(lookup,selection,single ? 'single' : 'details')
   try {
     const result = await view.requestRefresh({defer:false})
     assertCurrent()
@@ -120,7 +128,13 @@ export async function readRegisteredRecords<T>(lookup: Lookup, selection: Select
       view.captureReadRow(row,fields)()
       if (view.getPkKey(row) !== row['rowid'] || filters.some(({field,value}) => row[field] !== value)) throw Error('原记录行键或关联不一致')
     }
-    return consume(view.rows)
+    const rows = view.rows.map(row => {
+      const readable = optional.filter(name => view.fieldAccess(row,name).read === 'visible' && Object.hasOwn(row,name))
+      if (readable.length) view.captureReadRow(row,readable)()
+      return Object.fromEntries([...fields,...readable].map(name=>[name,row[name]]))
+    })
+    assertCurrent()
+    return consume(rows)
   } finally {
     dataSet.destroy()
   }

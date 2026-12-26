@@ -18,15 +18,15 @@ AI用途：调整桌面字段分组或标签时只改模板。
       <FieldText :data-view-key="viewKey" data-member="currentRow" data-field="AppUrl" label="PC端地址" />
       <FieldText :data-view-key="viewKey" data-member="currentRow" data-field="MobileUrl" label="移动端地址" />
       <RendererDivider class="blueprint-desktop__divider" content-position="left" content="系统属性" />
-      <FieldSelect :data-view-key="viewKey" data-member="currentRow" data-field="AppPopupMode" label="弹出方式" :option-data-view-key="dictionary('Dict_Page_Popup')" :clearable="true" />
-      <FieldSelect :data-view-key="viewKey" data-member="currentRow" data-field="AppType" label="分类" :option-data-view-key="dictionary('Dict_Desktop_AppType')" :clearable="true" />
+      <FieldSelect :data-view-key="viewKey" data-member="currentRow" data-field="AppPopupMode" label="弹出方式" value-separator="" :option-data-view-key="dictionary('Dict_Page_Popup')" :clearable="true" />
+      <FieldSelect :data-view-key="viewKey" data-member="currentRow" data-field="AppType" label="分类" value-separator="" :option-data-view-key="dictionary('Dict_Desktop_AppType')" :clearable="true" />
       <FieldCheckbox :data-view-key="viewKey" data-member="currentRow" data-field="IsDesktopShow" label="是否显示" checkbox-text="是否显示" :true-value="1" :false-value="0" />
       <FieldCheckbox :data-view-key="viewKey" data-member="currentRow" data-field="IsReqLogin" label="是否需要验证" checkbox-text="是否需要验证" :true-value="1" :false-value="0" />
       <RendererDivider class="blueprint-desktop__divider" content-position="left" content="系统图标设置" />
       <FieldText :data-view-key="viewKey" data-member="currentRow" data-field="AppSmallIconUrl" label="图标" />
       <FieldText :data-view-key="viewKey" data-member="currentRow" data-field="BgColor" label="背景颜色" />
       <FieldText :data-view-key="viewKey" data-member="currentRow" data-field="FontColor" label="字体颜色" />
-      <FieldSelect :data-view-key="viewKey" data-member="currentRow" data-field="IconStyle" label="图标风格" :option-data-view-key="dictionary('DesktopStyle')" :clearable="true" />
+      <FieldSelect :data-view-key="viewKey" data-member="currentRow" data-field="IconStyle" label="图标风格" value-separator="" :option-data-view-key="dictionary('DesktopStyle')" :clearable="true" />
     </RendererForm>
     <template #footer>
       <RendererButton label="取消" :disabled="desktop.busy.value || desktop.unknown.value" @click="desktop.cancelCreate()" />

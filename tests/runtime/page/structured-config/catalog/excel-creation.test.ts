@@ -94,6 +94,22 @@ describe('Excel scheme creation through declared native views',()=>{
    expect(f.http.allocations).toHaveLength(0)
   }
  })
+ it.each(['EXCEL-005','操作成功','EXCEL-OTHER'])('checks the original allocation before accepting a Message-only receipt (%s)',async message=>{
+  const f=await fixture(undefined,true),id=await f.start()
+  f.http.allocationBody={Code:200,Type:'success',Message:message}
+  f.http.records['CodeLog']=[{rowid:'LOG',CodeDesignId:'A3A38857F7584319844A826EF9AAA881',BusRowid:id,Creator:'U',UesCode:'EXCEL-005'}]
+  if(message==='EXCEL-005'){
+   await saveExcelSchemeCreation(f.ds)
+   expect(f.target.rows[0]?.['coding']).toBe('EXCEL-005')
+   expect(readExcelSchemeCreation(f.ds)?.phase).toBe('complete')
+  }else{
+   await expect(saveExcelSchemeCreation(f.ds)).rejects.toThrow()
+   expect(f.command.hasUnconfirmedSave).toBe(true)
+   expect(f.http.saves).toHaveLength(1)
+  }
+  expect(f.http.allocations).toHaveLength(1)
+  expect(f.http.reads.filter(read=>read.table==='CodeLog')).toHaveLength(1)
+ })
  it.each(['exact','absent','masked','changed-actor','other-creator','duplicates'])('reads only the original allocation in a new query without another GetCodeString (%s)',async mode=>{
   const f=await fixture(undefined,true),id=await f.start()
   f.http.allocationBody={Code:200,Result:null}

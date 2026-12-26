@@ -197,3 +197,31 @@ it('sends only selected detail rows and projected rules on explicit trial and di
   scope.tenant = 'tenant'
   expect(state.http.saves).toEqual([])
 })
+
+it.each(['success','error'])('rechecks the order and refuses conflicting import receipts (%s) without replay',async type=>{
+  completeDesign()
+  const order={schemeId:'E1',params:'{"p":1}',values:'{"dict":{"v":1}}',assertCurrent:vi.fn()}
+  const {wrapper,click}=await open('E1','/editor',{browseFiles:browse,importOrder:order})
+  await vi.waitFor(()=>expect(wrapper.text()).toContain('固定导入输入'))
+  expect(wrapper.text()).not.toContain('按原方案正式导入')
+  await click('固定导入输入')
+  await vi.waitFor(()=>expect(wrapper.text()).toContain('按原方案正式导入'))
+  const request=state.http.request.bind(state.http)
+  const form: FormData[]=[]
+  const spy=vi.spyOn(state.http,'request').mockImplementation(async config=>{
+    if (config.url !== '/api/File/importExcel') return request(config)
+    config.onTransportAttempt?.(true)
+    if (config.data instanceof FormData) form.push(config.data)
+    return {Code:200,Type:type,Message:'导入成功'}
+  })
+  try {
+    await click('按原方案正式导入')
+    await vi.waitFor(()=>expect(wrapper.text()).toContain(type==='success'?'批次未定位':'禁止重发'))
+    expect(form).toHaveLength(1)
+    expect(form[0]?.get('encodingId')).toBe('E1')
+    expect(form[0]?.get('values')).toBe(order.values)
+    expect(form[0]?.get('params')).toBe(order.params)
+    expect(form[0]?.get('upCtrl_Input')).toBeInstanceOf(File)
+    expect(wrapper.text()).not.toContain('按原方案正式导入')
+  } finally {spy.mockRestore()}
+})

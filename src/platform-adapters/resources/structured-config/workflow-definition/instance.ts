@@ -6,7 +6,7 @@
  */
 import {readWorkflowInstance} from '@spark-appworks/spark-process'
 import {DataViewSelectionValue,type DataView} from '@spark-appworks/spark-data'
-import {captureRegisteredSource,readRegisteredRecords} from '../../../data-space/registered-table'
+import {captureRegisteredSource,readRegisteredRecords,loadRegisteredCatalog} from '../../../data-space/registered-table'
 import {readLowcodeExecutionProject} from '../../../data-space/runtime'
 import {lowcodeApi,lowcodeHttp} from '../../../lowcode-http'
 
@@ -37,10 +37,43 @@ export function captureWorkflowInstanceQuery(view: DataView, current: () => void
     const status = await readState()
     const summary = await readRegisteredRecords(lookup,{
       sourceName:'Base_Workflow_NodeInstance',fields:['rowid','workflow_instance_id','node_id','status'],
+      optionalFields:['retry_count','error_message','output_params'],
       equals:{workflow_instance_id:instanceId},single:false,
     },rows=>readWorkflowInstance({rowid:instanceId,workflow_id:definitionId,status},rows,{instanceId,definitionId}))
     if (await readState() !== status) throw Error('运行状态已变化，请重查原实例')
     assertCurrent()
     return summary
   }
+}
+
+/** 只查本定义的两种在途状态，首个可见实例即可否决。空集不证明历史可删。 */
+export async function checkWorkflowInFlight(editor:DataView, definitionId:string, current:()=>void) {
+  const scenarioId = editor.dataSet?.scenarioId
+  if (!scenarioId) throw Error('缺少工作流定义的原空间')
+  const execution = readLowcodeExecutionProject()
+  const assertCurrent = () => {current();execution.assertCurrent()}
+  const {design,runtime} = lowcodeApi.dataSpace
+  const checkRegistration = captureRegisteredSource()
+  const fields = ['rowid','workflow_id','status']
+  for (const status of ['READY','RUNNING']) {
+    const ds = await loadRegisteredCatalog({design,runtime,http:lowcodeHttp,scenarioId,assertCurrent},{
+      sourceName:'Base_Workflow_Instance',fields,checkRegistration,equals:{workflow_id:definitionId,status},
+    })
+    try {
+      const view = ds.getView('original')
+      if (!view) throw Error('在途记录视图不可用')
+      const result = await view.requestRefresh({defer:false})
+      assertCurrent()
+      if (result.refreshStatus !== 'read') throw Error('在途记录未读全')
+      view.captureReadResult()()
+      const row = view.rows[0]
+      if (row) {
+        view.captureReadRow(row,fields)()
+        if (row['workflow_id'] !== definitionId || row['status'] !== status || row['rowid'] !== view.getPkKey(row)) throw Error('在途记录与原定义不符')
+        throw Error('该定义存在待执行或运行中的实例，不能变更状态或版本')
+      }
+      if (!view.isCompleteResult()) throw Error('在途记录未读全')
+    } finally {ds.destroy()}
+  }
+  assertCurrent()
 }

@@ -520,7 +520,7 @@ export function createDevStateAiWorkflows(options: DevStateAiWorkflowOptions) {
               const retained = decision === 'reject' && !independentDraft && prior && entries.get(key) === prior && unchanged()
                 ? prior.read() : undefined
               const draft = file.view.captureDiscardTarget()
-              const digest = digestPageAiDecision({requestId:result.requestId, fileName:name, decision,
+              const digest = digestPageAiDecision({projectId: workspace.project.projectId, nodeId, pageId, requestId:result.requestId, fileName:name, decision,
                 ...(name === 'rule.json' ? {validation: Object.freeze({...result.ruleCheck, decided: checkRule ? '通过' : '未执行'})} : {}),
                 description, planningText, sourceText, before, proposed, decided, independentDraft}, retained).catch(() => {
                 if (!disposed && options.currentEditor.value === workspace && options.currentScopeKey() === scope) {
@@ -718,6 +718,7 @@ export function createDevStateAiWorkflows(options: DevStateAiWorkflowOptions) {
     const revision = project.revision
     const material = project.readProjectPlanningInput()
     const attachmentRef = material.planningAttachmentRef?.trim()
+    const originalFile = planningFileReview.value
     const ownerGeneration = options.ownerSession.generation
     if ((!attachmentRef && !material.requirement.trim()) || (attachmentRef ?? '') !== options.projectPlanningAttachmentRef.value.trim() ||
       planningRequirement.value !== material.requirement) {
@@ -731,7 +732,7 @@ export function createDevStateAiWorkflows(options: DevStateAiWorkflowOptions) {
     const matchesRequest = (): boolean => {
       if (!isPlanningCurrent()) return false
       const current = project.readProjectPlanningInput()
-      return options.projectPlanningAttachmentRef.value.trim() === (attachmentRef ?? '') &&
+      return planningFileReview.value === originalFile && options.projectPlanningAttachmentRef.value.trim() === (attachmentRef ?? '') &&
         current.planningAttachmentRef?.trim() === attachmentRef && current.requirement === material.requirement
     }
 
@@ -767,6 +768,10 @@ export function createDevStateAiWorkflows(options: DevStateAiWorkflowOptions) {
             instanceId: candidateId, toolName: BLUEPRINT_REVIEW,
             args: { projectId, rootNodeId, requestId, candidateId, definitionSource: {...definitionSource}, userMessage, planningInput,
               ...(toolCall ? {toolCall: {...toolCall}} : {}),
+              personalFileEvidence: originalFile?.verified && originalFile.fileId
+                ? `个人原件已独立核对 ${originalFile.fileId}，未证明项目绑定或模型采用`
+                : '个人原件未核实，不作为项目材料',
+              planningEvidence: `送审输入为以下需求、引用与指令，工作区修订 ${revision} 不代表正式需求版本`,
               ...(hasAttachment ? { attachmentEvidence: '附件正文版本未核验，请核对原材料后决定是否采纳' } : {}),
               commands: commands.map(item => ({ ...item, fields: { ...item.fields } })) },
           })
@@ -774,7 +779,7 @@ export function createDevStateAiWorkflows(options: DevStateAiWorkflowOptions) {
             const action = decision.status === 'allow' ? '接受' : decision.status === 'abort' ? '中止' : '拒绝'
             options.addStatus(`应用 ${projectId} · 本地请求 ${requestId} · ${action}候选 ${candidateId}${describeToolCall(toolCall)}，尚未确认保存`, 'info')
           }
-          return decision.status === 'allow'
+          return approvals.valid() && decision.status === 'allow'
         },
         adapter: options.projectPlanningAdapter,
         beforeFunctionCall: approvals.beforeFunctionCall,
@@ -829,7 +834,10 @@ export function createDevStateAiWorkflows(options: DevStateAiWorkflowOptions) {
         options.currentEditor.value === workspace && options.currentScopeKey() === scope &&
         options.ownerSession.generation === ownerGeneration && matches(workspace.project, nodeId) ? describePlanningOrigin(source, input, nodeId) : undefined
         : undefined
-      reportResult('项目策划完成，项目蓝图已保存', 'success')
+      const details = result.confirmedObjects?.map(item =>
+        `${item.kind} ${item.nodeId}（${item.fields.join('、')}）`).join('，')
+      reportResult(`项目策划完成，项目蓝图已保存${details
+        ? ` · 工作区修订 ${revision} · 原命令逐项已回读 ${details} · 服务版本未核` : ''}`, 'success')
       closeProjectPlanningDocumentImportDialog()
     } catch (error) {
       if (!isPlanningCurrent()) return

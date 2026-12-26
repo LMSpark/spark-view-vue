@@ -486,6 +486,7 @@ describe('runProjectPlanningAiSession', () => {
       const matches = result.matchesConfirmedPlan
       editor.project.selectNode(node.nodeId)
       expect(result.savedBlueprint).toBe(true)
+      expect(result.confirmedObjects).toContainEqual({nodeId:node.nodeId, kind:'update', fields:expect.any(Array)})
       expect(matches?.(editor.project, node.nodeId)).toBe(change !== 'reloadBeforeDelivery' && change !== 'nestedReload')
       expect(matches?.(editor.project, editor.project.blueprintTree.nodeId)).toBe(change !== 'reloadBeforeDelivery' && change !== 'nestedReload')
       expect(matches?.(editor.project, 'missing')).toBe(false)

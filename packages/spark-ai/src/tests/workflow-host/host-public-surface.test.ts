@@ -30,6 +30,7 @@ describe('@spark-appworks/spark-ai/agent public surface', () => {
       'ClassModelAgentAdapter',
       'LowcodeRealtimeApi',
       'activateAgentWorkflowFromDefinition',
+      'agentToolBindingKey',
       'activateAgentWorkflowDefinition',
       'assertAgentWorkflowDefinition',
       'createAgentWorkflowDefinitionValidation',

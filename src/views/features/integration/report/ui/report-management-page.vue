@@ -12,6 +12,8 @@ AI用途：迁移参考仓 integration/report 页面时，核对报表头与版�
     <DisplayAlert v-else-if="unresolvedCreators" alert-type="info" :closable="false" title="部分报表创建人姓名不可用，已保留可读的原编号。" />
     <RendererButton v-if="lookupIssue" label="重试姓名读取" @click="retryCreators" />
     <DisplayAlert v-if="sourceNote && sourceNote.page === runtime" alert-type="info" :closable="false" :title="sourceNote.text" />
+    <RendererButton v-if="sourceNote?.delivery && sourceNote.page === runtime" :disabled="locked()"
+      :label="sourceNote.delivery.reopen ? '复核原成果' : '按原业务行出件'" @click="deliver" />
     <SparkPageRenderer v-if="runtime && host" :page-runtime="runtime" :route-snapshot="routeSnapshot" :host="host" :auto-load="false" />
   </RendererSection>
 </template>
@@ -28,6 +30,7 @@ import FeatureRecordDialog from '@/views/features/shared/record/feature-record-d
 import ReportCreateDialog from './report-create-dialog.vue'
 import ReportVersionDialog from './report-version-dialog.vue'
 import ReportModelDialog from './report-model-dialog.vue'
+import {prepareReportDelivery} from '@/platform-adapters/resources/integration/report/output-command'
 import {captureReportScope} from '@/platform-adapters/resources/integration/report/output-scope'
 import * as Report from '@spark-appworks/spark-report'
 import {useCreatorReferenceLookup} from '@/views/features/shared/runtime/use-creator-reference-lookup'
@@ -52,7 +55,16 @@ type Dialog = Readonly<{kind: 'create' | 'edit' | 'version' | 'model'; infoId: s
 type DialogCloseResult = 'abandoned' | Readonly<{modelReadbackError: string | undefined}>
 type DialogControls = Readonly<{invoke: (command: string, row?: DataRow) => void | Promise<void>}>
 const busy = ref(false), message = ref(''), revision = ref(0)
-const sourceNote = shallowRef<{page: PageRuntime; text: string}>()
+const props = defineProps<{output?:Report.ReportOutputOrder}>()
+const sourceNote = shallowRef<{page: PageRuntime; text: string; delivery?:ReturnType<typeof prepareReportDelivery>}>()
+async function deliver() {
+  const note = sourceNote.value, delivery = note?.delivery
+  if (!note || !delivery || note.page !== runtime.value || locked()) return
+  await guarded(async()=>{
+    const text = await delivery.execute()
+    if (session.isCurrent(note.page)) sourceNote.value = {page:note.page,text}
+  })
+}
 const dialog = shallowRef<Dialog>()
 let controls: {owner: Dialog; target: DialogControls} | undefined
 let epoch = 0
@@ -217,17 +229,30 @@ const host = computed(() => {
     if (!view(viewKey.value).rows.includes(row)) return undefined
     if (command === 'reports.source') await guarded(async () => {
       const original = view(viewKey.value).captureReadRow(row,['rowid','modid','version_id','version_dataid'])
-      const check = () => {assertCurrent(); assertSettled(); original()}
+      const order = props.output
+      const check = () => {
+        assertCurrent()
+        assertSettled()
+        original()
+        if (order !== props.output) throw Error('原业务调用已变化')
+        order?.assertCurrent()
+      }
       const scope = captureReportScope(check)
-      check()
-      const source = await Report.readReportOutputSource({info:view(viewKey.value),head:row,versions:view(versionsKey),models:view(key('Base_DataSet')),apps:view(appKey),check})
-      check()
-      const {model,key:businessKey,details} = await scope(source.model)
-      check()
-      sourceNote.value = {page:current,text:'本次核对报表 ' + source.id + '，启用版本 ' + source.version + '，模型 ' + source.name
+      const read = async () => {
+        check()
+        const source = await Report.readReportOutputSource({info:view(viewKey.value),head:row,versions:view(versionsKey),models:view(key('Base_DataSet')),apps:view(appKey),check})
+        check()
+        const range = await scope(source.model)
+        check()
+        return {source,scope:range}
+      }
+      const initial = await read()
+      const {source,scope:{model,key:businessKey,details}} = initial
+      const delivery = order ? prepareReportDelivery(order,initial,read) : undefined
+      sourceNote.value = {page:current,...(delivery ? {delivery} : {}),text:'本次核对报表 ' + source.id + '，启用版本 ' + source.version + '，模型 ' + source.name
         + '（' + source.model + '），所属应用系统 ' + source.appName + '（' + source.appId + '）。'
         + '主表 ' + model + '，业务主键 ' + businessKey + '，关联明细 ' + (details.join('、') || '无')
-        + '。未执行出件，仍需一条获准的业务记录和存储位置。'}
+        + (order ? `。业务行 ${order.rowId}，格式 ${order.format}，存储目录 ${order.savePath}。` : '。未执行出件，仍需一条获准的业务记录和存储位置。')}
     })
     if (command === 'reports.remove') await remove(row)
     if (command === 'reports.edit') open('edit', row)

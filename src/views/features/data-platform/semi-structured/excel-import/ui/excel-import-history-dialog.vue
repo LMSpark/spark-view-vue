@@ -20,9 +20,9 @@ import {onBeforeUnmount,onMounted,ref} from 'vue'
 import {NativePageRuntimeSession} from '@spark-appworks/spark-app'
 import {buildDataViewKey,type DataRow,type SparkNode} from '@spark-appworks/spark-data'
 import {DataViewEntityPickerDialog,PAGE_RUNTIME,RendererDialog,RendererSection,useSparkComponent,type DataViewEntityPickerProof} from '@spark-appworks/spark-component'
-import {captureExcelImportHistory,importLogFields} from '@/platform-adapters/resources/semi-structured/excel-import/catalog/import-ledger'
+import {captureExcelImportHistory,importLogFields,type ExcelImportOrigin} from '@/platform-adapters/resources/semi-structured/excel-import/catalog/import-ledger'
 
-const props = defineProps<{scenarioId:string}>()
+const props = defineProps<{scenarioId:string;business?:ExcelImportOrigin|undefined}>()
 const emit = defineEmits<{close:[]; result:[text:string]}>()
 const {sparkProvide,sparkRemove} = useSparkComponent({type:'excel-import-history-dialog'})
 const session = new NativePageRuntimeSession({
@@ -48,10 +48,10 @@ function isCurrent() {
 
 onMounted(async()=>{
   try {
-    const id = props.scenarioId
+    const id = props.scenarioId, business = props.business
     const source = captureExcelImportHistory(id,()=>{
-      if (!active || id !== props.scenarioId) throw Error('原导入目录已失效')
-    })
+      if (!active || id !== props.scenarioId || props.business !== business) throw Error('原导入目录已失效')
+    },business)
     history = source
     const page = session.acquire({pageId:'excel-import-history-dialog',scenarioIds:[id],loadScenario:source.load})
     await page.load()
@@ -73,7 +73,8 @@ async function inspect(file: DataRow, proof: DataViewEntityPickerProof) {
     history.assertCurrent()
     await proof.verify()
     history.assertCurrent()
-    emit('result',summary)
+    emit('result',summary.text + (summary.visibility === 'not-visible' ? '。明细可见性待核' : '。已核分表 ' + summary.details.length + ' 项')
+      + '。逐行结果未知，未授权重放。')
   } catch (error) {
     if (active) issue.value = '批次核对失败。' + (error instanceof Error ? error.message : String(error))
   } finally {

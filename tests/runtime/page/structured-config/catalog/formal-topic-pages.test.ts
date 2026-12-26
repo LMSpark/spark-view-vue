@@ -1,4 +1,5 @@
-import {DataSet} from '@spark-appworks/spark-data'
+import {DataSet,DataViewLocalQuery} from '@spark-appworks/spark-data'
+import {captureExcelImportHistory} from '@/platform-adapters/resources/semi-structured/excel-import/catalog/import-ledger'
 import {createHash} from 'node:crypto'
 import {resolve} from 'node:path'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
@@ -45,7 +46,7 @@ vi.mock('@/platform-adapters/lowcode-http', () => {
             : ['rowid','log_id','db_name','table_name','row_count']
           return {...buildFormalModels({[sourceName]:fields})[0]!,sourceTableId:`${sourceName}-register`}
         }
-        const fields=sourceName==='Base_Workflow_Instance'?['rowid','workflow_id','status']:['rowid','workflow_instance_id','node_id','status']
+        const fields=sourceName==='Base_Workflow_Instance'?['rowid','workflow_id','status']:['rowid','workflow_instance_id','node_id','status','error_message','retry_count','output_params']
         const model = buildFormalModels({[sourceName]:fields})[0]!
         if(sourceName==='Base_Workflow_Instance'){
           return {...model,...state.instanceSource,fields:model.fields.map(field=>field.name==='status'?{...field,id:state.statusFieldId}:field)}
@@ -158,6 +159,34 @@ describe('formal topic catalog pages', () => {
       expect(state.http.reads).toHaveLength(before)
       expect(wrapper.text()).toContain('当前应用工作流')
     }finally{release();catalog.mockRestore()}
+  })
+
+  it('从原业务视图的已读正式键反查同名工作簿，切行后原查询失效',async()=>{
+    const ds=DataSet.fromJson({scenarioId:'S1',tables:{Order:{
+      resourceType:'database-table',resourceId:'orders',modelBinding:{modelId:'M1',modelName:'Order'},
+      columns:[{name:'orderId',type:'string',isPrimaryKey:true},{name:'sourceLog',type:'string'}],views:{default:{autoLoad:false}},
+    }}})
+    const business=ds.getView('Order')!
+    business.bindQueryExecutor({executeQuery:async view=>DataViewLocalQuery.readonlyResult({
+      view,primaryKey:'orderId',params:{},fields:new Set(['orderId','sourceLog']),
+      rows:[{orderId:'O1',sourceLog:'L2'},{orderId:'O2',sourceLog:'L1'}],serverTotal:2,guard:()=>undefined,
+    })})
+    try {
+      await business.refresh()
+      business.setCurrentRow(business.rows[0]!)
+      state.http.records['Base_ImportData_log']=['L1','L2'].map(id=>({rowid:id,batch_id:id,type:'excel',import_status:'success',uploadFileName:'同名.xlsx'}))
+      const origin={view:business,logField:'sourceLog',assertCurrent:()=>undefined}
+      expect(()=>captureExcelImportHistory(EXCEL,()=>undefined,{...origin,logField:'lingma_sys_task_id'})).toThrow()
+      const history=captureExcelImportHistory(EXCEL,()=>undefined,origin)
+      const logs=await history.load()
+      try {
+        const view=logs.getView('original')!
+        await view.refresh()
+        expect(view.rows.map(row=>row['rowid'])).toEqual(['L2'])
+        business.setCurrentRow(business.rows[1]!)
+        expect(()=>history.assertCurrent()).toThrow('原业务行')
+      } finally {logs.destroy()}
+    } finally {ds.destroy()}
   })
 
   it.each(['read','voided','changed','masked','switched','missing','more'])('reads an independent Excel batch from the paged history without touching the scheme (%s)',async mode=>{
@@ -502,7 +531,8 @@ describe('formal topic catalog pages', () => {
     const run={rowid:'I1',workflow_id:mode==='other-definition'?'W2':'W1',status:'RUNNING'}
     state.http.records['Base_Workflow_Instance']=[run,{...run,rowid:'I2'}]
     state.http.records['Base_Workflow_NodeInstance']=[
-      {rowid:'S1',workflow_instance_id:'I1',node_id:'N1',status:'SUCCESS'},
+      {rowid:'S1',workflow_instance_id:'I1',node_id:'N1',status:'SUCCESS',retry_count:0},
+      {rowid:'S3',workflow_instance_id:'I1',node_id:'N1',status:'FAILED',retry_count:2,error_message:'条目失效'},
       {rowid:'S2',workflow_instance_id:'I2',node_id:'N2',status:'FAILED'},
     ]
     if(mode==='hidden')state.http.hiddenFields['Base_Workflow_NodeInstance']=['status']
@@ -529,6 +559,7 @@ describe('formal topic catalog pages', () => {
     action?.vm.$emit('click')
     await vi.waitFor(()=>expect(wrapper.text()).toContain(mode==='read'?'实例 I1 执行中':'未能核对运行实例'))
     expect(wrapper.text().includes('节点 N1 成功')).toBe(mode==='read')
+    if (mode==='read') expect(wrapper.text()).toContain('记录 S3），重试 2 次，失败原因 条目失效')
     expect(wrapper.text()).not.toContain('节点 N2')
     expect(state.http.saves).toHaveLength(0)
   })
@@ -702,7 +733,7 @@ describe('formal topic catalog pages', () => {
       expect(state.http.saves[0]?.changed).toEqual([expect.objectContaining({rowid:'W1',dbName:'physical_db',tblName:'Orders',tblid:'T1',filter:''})])
     }else{await click('取消定义修改');expect(targetName()).toBe('OldTable');expect(state.http.saves).toEqual([])}
   })
-  it.each(['confirmed','lost-receipt','invalid-name','scope-changed','catalog-refresh-failed','catalog-cancel','catalog-mutated','catalog-exit','sequential','status-selection','status-version','status-original','status-trigger','status-label','status-duplicate','status-replaced','status-hidden','version-only'])('edits and cancels an existing definition with %s without touching other definitions',async outcome=>{
+  it.each(['confirmed','lost-receipt','invalid-name','scope-changed','catalog-refresh-failed','catalog-cancel','catalog-mutated','catalog-exit','sequential','status-selection','status-version','status-original','status-trigger','status-label','status-duplicate','status-replaced','status-hidden','status-busy','status-ready','version-only'])('edits and cancels an existing definition with %s without touching other definitions',async outcome=>{
     state.http.records['Base_WorkflowDefinition']![0]!['version']='1'
     state.http.records['Base_WorkflowDefinition']![0]!['status']=2
     state.http.records['workflowStatus']=[{rowid:'STATUS1',val:1,txt:'已启用',ordIdx:1},{rowid:'STATUS2',val:2,txt:'停用',ordIdx:2}]
@@ -737,6 +768,9 @@ describe('formal topic catalog pages', () => {
       if(outcome==='status-version'||outcome==='version-only')definition['version']='3'
       if(outcome==='status-original')definition['status']=1
       if(outcome==='status-trigger')definition['timeExp']='0 0 8 * * ?'
+      if(outcome==='status-busy'||outcome==='status-ready')state.http.records['Base_Workflow_Instance']=[
+        {rowid:'I1',workflow_id:'W1',status:outcome==='status-busy'?'RUNNING':'READY'},
+      ]
       if(outcome==='status-label')options[0]!['txt']='停用'
       if(outcome==='status-duplicate')options.push({rowid:'OTHER',val:'1',txt:'其他状态'})
       if(outcome==='status-replaced')options[0]!['rowid']='OTHER'
@@ -745,6 +779,7 @@ describe('formal topic catalog pages', () => {
       expect(state.http.saves).toHaveLength(0)
       expect(field().get('input').element.value).toBe('正式修改')
       expect(wrapper.text()).toContain('定义保存前核对失败')
+      if(outcome==='status-busy'||outcome==='status-ready')expect(wrapper.text()).toContain('不能变更状态或版本')
       if(['status-version','status-original','status-trigger','version-only'].includes(outcome))
         expect(wrapper.text()).toContain('原定义版本、状态或配置已变化')
       if(outcome==='status-version'||outcome==='version-only'){

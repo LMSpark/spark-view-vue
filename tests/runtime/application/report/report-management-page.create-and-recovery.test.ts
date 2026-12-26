@@ -1,15 +1,16 @@
 import {describe, expect, it, vi} from 'vitest'
 import {flushPromises} from '@vue/test-utils'
-import {DataSet, getSparkNodeChildren, type DataSetSaveJournal, type DataSetSaveRecoverableAction, type DataView} from '@spark-appworks/spark-data'
+import {DataSet, DataViewLocalQuery, getSparkNodeChildren, type DataSetSaveJournal, type DataSetSaveRecoverableAction, type DataView} from '@spark-appworks/spark-data'
 import {RendererButton, RendererDialog, RendererTable, RendererToolbar} from '@spark-appworks/spark-component'
 import {createReportRuntime, readPersistedReport} from './report.fixture'
 import {commitReportChanges} from '@spark-appworks/spark-report'
 import {installReportPageLifecycle, scenario, open, seed, rowAction, infoRow, confirmBox} from './report-management-page.fixtures'
 import type {PageRuntime} from '@spark-appworks/spark-project-model'
 
-const scope = vi.hoisted(()=>({models:vi.fn(),relations:vi.fn(),token:'app1'}))
-vi.mock('@/platform-adapters/lowcode-http',()=>({lowcodeApi:{
-  readRequestScope:()=>({headers:{'X-AppId':'app1'},token:scope.token}),
+const scope = vi.hoisted(()=>({models:vi.fn(),relations:vi.fn(),token:'app1',send:vi.fn(),hash:vi.fn()}))
+vi.mock('@/platform-adapters/lowcode-http',()=>({lowcodeHttp:{request:scope.send},lowcodeApi:{
+  session:{get:()=>({enterprise:{shortName:'tenant'}})}, design:{readFileHash:scope.hash},
+  readRequestScope:()=>({headers:{'X-AppId':'APP','tenant-id':'T'},token:scope.token}),
   dataSpace:{design:{readModels:scope.models,readRelations:scope.relations}},
 }}))
 
@@ -489,4 +490,55 @@ it('checks output against fresh report, version and model reads without producin
   expect(infoRow(f)).toBe(original)
   expect(f.http.saves).toEqual([])
   expect(f.http.invocations).toEqual([])
+})
+
+it.each(['confirmed','reopen','replaced','stale','revoked','unknown','contradictory'] as const)('checks real business view before report output %s',async mode=>{
+  const ds=DataSet.fromJson({scenarioId:'D1',tables:{Order:{
+    resourceType:'database-table',resourceId:'orders',modelBinding:{modelId:'M1',modelName:'Order'},
+    columns:[{name:'orderId',type:'string',isPrimaryKey:true}],views:{default:{autoLoad:false}},
+  }}})
+  const business=ds.getView('Order')!
+  business.bindQueryExecutor({executeQuery:async view=>DataViewLocalQuery.readonlyResult({
+    view,primaryKey:'orderId',params:{},fields:new Set(['orderId']),rows:[{orderId:'O1'},{orderId:'O2'}],serverTotal:2,guard:()=>undefined,
+  })})
+  await business.refresh()
+  business.setCurrentRow(business.rows[0]!)
+  const order={business,rowId:'O1',reportId:'R1',version:'V1',saveType:'upload',savePath:'original/01',
+    format:'pdf' as const,assertCurrent:()=>undefined,receive:()=>undefined}
+  const receive=vi.fn()
+  let allowed=true
+  const identity=JSON.stringify(['APP','D1','M1','orderId','V1',
+    {rowid:'O1',reportid:'R1',saveType:'upload',savePath:'original/01',format:'pdf',isCrossEnt:false}])
+  const reopen=mode==='reopen'||mode==='replaced'
+  scope.hash.mockReset().mockResolvedValue((mode==='replaced'?'b':'a').repeat(64))
+  scope.send.mockReset().mockImplementation(async request=>{
+    request.onTransportAttempt(true)
+    if(mode==='unknown')throw Error('offline')
+    return {Code:200,Type:mode==='contradictory'?'error':'success',Result:{state:'success',fileName:'O1.pdf',filePath:'tenant/original/01/O1.pdf'}}
+  })
+  try {
+    const f=await open({...order,receive,assertCurrent:()=>{if(!allowed)throw Error('已撤权')},
+      ...(reopen?{original:{identity,tenantId:'T',sha256:'a'.repeat(64)}}:{})})
+    await seed(f)
+    scope.models.mockResolvedValue([{id:'M1',name:'Order',sourceType:'表',sourceName:'orders',businessMain:true,primaryKey:'orderId'}])
+    scope.relations.mockResolvedValue([])
+    const review=()=>rowAction(f,'核对出件来源',infoRow(f))
+    await review()
+    expect(f.wrapper.text()).toContain('业务行 O1')
+    if(mode==='stale')business.setCurrentRow(business.rows[1]!)
+    if(mode==='revoked')allowed=false
+    await f.click(reopen?'复核原成果':'按原业务行出件')
+    const expected = {confirmed:'文件摘要已回读',reopen:'原成果摘要一致',unknown:'禁止重发',contradictory:'禁止重发',revoked:'已撤权',stale:'业务行或出件参数已变化',replaced:'原报表文件、目录或内容已变化'}
+    await vi.waitFor(()=>expect(f.wrapper.text()).toContain(expected[mode]))
+    expect(scope.send,f.wrapper.text()).toHaveBeenCalledTimes(mode==='confirmed'||mode==='unknown'||mode==='contradictory'?1:0)
+    if(mode==='unknown'||mode==='contradictory'){
+      expect(scope.hash).not.toHaveBeenCalled()
+      await review()
+      await f.click('按原业务行出件')
+      await vi.waitFor(()=>expect(f.wrapper.text()).toContain('不得重复提交'))
+      expect(scope.send).toHaveBeenCalledOnce()
+    }
+    if(mode==='confirmed'||mode==='reopen')expect(receive).toHaveBeenCalledWith({identity,tenantId:'T',sha256:'a'.repeat(64)})
+    else expect(receive).not.toHaveBeenCalled()
+  } finally {ds.destroy()}
 })

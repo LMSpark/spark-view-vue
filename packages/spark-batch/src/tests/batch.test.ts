@@ -111,7 +111,8 @@ it('checks mixed archive members, separates failed execution and rule verdicts, 
   const message = tasks.checkResult(row,original)
   expect(message).toContain('第 1 件 ZIP 已对应 2 项、第 2 件 PDF 已对应 1 项')
   expect(message).toContain('通过 1，不通过 1，待复核 0，核验异常 0，执行失败 1')
-  expect(message).toContain('结果 #1，规则 price，第 3 页')
+  expect(message).toContain('结果 #1，规则 price，第 3 页，原件 #1（ZIP），ZIP 成员 same.pdf（entry1）')
+  expect(tasks.checkResult(row)).toContain('原件待核')
   expect(message).not.toContain('private')
   for (const change of [{sourceFileId:'other'},{sourceFileId:'PDF'},{fileId:'PDF'},{fileId:'entry2'},{entryName:''}]) {
     expect(() => tasks.checkResult({...row,files:[{...entry,...change},normal,other]},original)).toThrow()
@@ -145,12 +146,14 @@ const detail = {rowid:'D1',log_id:'LOG',db_name:'db',table_name:'orders',row_cou
 
 it('reads only original per-table counts and distinguishes a whole-file void from current contents',()=>{
   const result=describeExcelImport(logRow,[detail,{...detail,rowid:'D2',db_name:'other',row_count:0}])
-  expect(result).toContain('批次 LOG')
-  expect(result).toContain('db.orders 12 行')
-  expect(result).toContain('other.orders 0 行')
-  expect(result).toContain('不代表当前存量')
-  expect(describeExcelImport({...logRow,import_status:'voided'},[detail])).toContain('整文件已作废')
-  expect(describeExcelImport(logRow,[])).toContain('无可见分表记录')
+  expect(result).toMatchObject({visibility:'visible',rowOutcome:'unknown',replayAllowed:false,
+    details:[{key:'D1',written:12},{key:'D2',written:0}]})
+  expect(result.text).toContain('批次 LOG')
+  expect(result.text).toContain('db.orders 12 行')
+  expect(result.text).toContain('other.orders 0 行')
+  expect(result.text).toContain('不代表当前存量')
+  expect(describeExcelImport({...logRow,import_status:'voided'},[detail]).text).toContain('整文件已作废')
+  expect(describeExcelImport(logRow,[])).toMatchObject({visibility:'not-visible',text:expect.stringContaining('无可见分表记录')})
 })
 it('rejects a different file, unknown decision and mismatched or repeated detail identities',()=>{
   for(const change of [{rowid:''},{type:'pdf'},{batch_id:'other'},{import_status:'pending'},{uploadFileName:null}])

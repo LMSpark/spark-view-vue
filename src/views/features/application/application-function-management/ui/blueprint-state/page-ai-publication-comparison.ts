@@ -11,8 +11,22 @@ import {sha256} from '@spark-appworks/spark-utils'
 
 /** 对单个候选文件作出的采纳、修改或拒绝决定。 */
 type Decision = 'accept' | 'modified' | 'reject'
+/** 同一请求可比较的应用、节点和工具，跨节点同名文件不可互认。 */
+type DecisionTarget = Readonly<{
+  /** 原应用键。 */
+  projectId: string
+  /** 蓝图节点键。 */
+  nodeId: string
+  /** 页面工具键。 */
+  pageId: string
+}>
+
+function sameTarget(left: DecisionTarget, right: DecisionTarget): boolean {
+  return left.projectId === right.projectId && left.nodeId === right.nodeId && left.pageId === right.pageId
+}
+
 /** 生成摘要前的原请求、需求来源、三份正文及可选的规则检查结果。 */
-type DecisionSource = Readonly<{
+type DecisionSource = DecisionTarget & Readonly<{
   /** 本次生成请求的标识，不按页面名称配对。 */
   requestId: string
   /** 在同一次请求中分别审查的工具文件。 */
@@ -43,7 +57,7 @@ async function digestDecision(input: DecisionSource): Promise<DecisionRecord> {
     sha256(JSON.stringify([input.description, input.planningText, input.sourceText])),
     sha256(input.before), sha256(input.proposed), sha256(input.decided),
   ])
-  return Object.freeze({requestId:input.requestId, fileName:input.fileName, decision:input.decision, sourceText:input.sourceText,
+  return Object.freeze({projectId:input.projectId, nodeId:input.nodeId, pageId:input.pageId, requestId:input.requestId, fileName:input.fileName, decision:input.decision, sourceText:input.sourceText,
     requestHash, beforeHash, candidateHash, decidedHash, ...(input.independentDraft ? {independentDraft:true} : {}), ...(input.validation ? {validation:input.validation} : {})})
 }
 
@@ -56,8 +70,11 @@ type DecisionDigest = DecisionRecord & Readonly<{
 /** 只在原发布指针已精确回读时调用。拒绝后重新复制候选也不能改写决定。 */
 export function comparePageAiPublication(manifest: PageToolPublicationManifest, decisions: readonly DecisionDigest[], version: number) {
   return decisions.flatMap(item => {
-    const file = manifest.files.find(entry => entry.fileName === item.fileName)
-    if (!file) return []
+    const files = manifest.files.filter(entry => entry.fileName === item.fileName)
+    const file = files[0]
+    if (!manifest.call || !sameTarget(item, {...manifest.call, pageId: manifest.pageId}) || !file || files.length !== 1) {
+      return [{changed:true, text:`发布对照 ${item.requestId} · ${item.fileName} · 应用、节点、工具或清单文件无法唯一配对，待核`}]
+    }
     const changed = file.sha256 !== item.decidedHash
     const label = decisionLabel(item)
     const result = changed ? '发布正文与决定稿不同'
@@ -73,12 +90,12 @@ export function comparePageAiPublication(manifest: PageToolPublicationManifest, 
       check.pendingScenes?.length ? `原候选待核场景：${check.pendingScenes.join('、')}` : '',
     ].filter(Boolean).join(' · ') : '无规则引用检查记录'
     return [{changed, text:`发布对照 ${item.requestId} · ${file.fileName} v${file.version} · 清单 v${version} · ${label} · ${result}${match}${retainedSource(item, file.sha256)}`
-      + ` · ${manifest.call?.projectId}/${manifest.call?.nodeId}/${manifest.pageId} · ${item.sourceText} · ${validation} · 生成与决定阶段运行验证未执行 · SHA-256 需求及来源 ${item.requestHash}，原稿 ${item.beforeHash}，候选 ${item.candidateHash}，决定稿 ${item.decidedHash}，发布稿 ${file.sha256}（仅本地正文对照）`}]
+      + ` · ${manifest.call.projectId}/${manifest.call.nodeId}/${manifest.pageId} · ${item.sourceText} · ${validation} · 生成与决定阶段运行验证未执行 · 企业启用与新实例装载待核 · SHA-256 需求及来源 ${item.requestHash}，原稿 ${item.beforeHash}，候选 ${item.candidateHash}，决定稿 ${item.decidedHash}，发布稿 ${file.sha256}（仅本地正文对照）`}]
   })
 }
 
 /** 由原决定生成的只读记录，供发布时按文件比对正文摘要。 */
-type DecisionRecord = Readonly<{
+type DecisionRecord = DecisionTarget & Readonly<{
   /** 原始生成请求。 */
   requestId: string
   /** 与清单逐项对照的工具文件名。 */
@@ -107,7 +124,7 @@ export async function digestPageAiDecision(input: DecisionSource, previous?: Pro
   if (current.decision !== 'reject' || current.beforeHash !== current.decidedHash) return current
   const prior = await previous
   const retained = prior?.decision === 'reject' && !keptManualDraft(prior) ? prior.retained : prior
-  if (retained?.fileName !== current.fileName || retained.decidedHash !== current.beforeHash) return current
+  if (retained?.fileName !== current.fileName || !sameTarget(current, retained) || retained.decidedHash !== current.beforeHash) return current
   return Object.freeze({...current, retained})
 }
 

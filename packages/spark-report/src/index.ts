@@ -10,4 +10,5 @@ export {assertReportVersionScope, readReportVersionSet} from './version-scope'
 export {reportFieldText, formatReportDay, isReportFlagOn, syncReportAppName, reportReference, isReportVersionActive} from './report-format'
 export {REPORT_UNCONFIRMED_HINT, reportPendingReason, stageReportUpdate, commitReportChanges, commitReportChangesAndRead, reportSaveReadback} from './report-save'
 
+export {captureReportOutput,type ReportOutputOrder,type ReportFileEvidence} from './output'
 export {describeReportScope} from './output-scope'

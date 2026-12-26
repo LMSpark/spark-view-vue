@@ -18,7 +18,7 @@ AI用途：需要理解 field select 的实际渲染结构、slot/toolbar/状态
     </template>
     <template #form>
       <el-tabs v-if="presentation === 'tabs'" class="field-select-tabs" :model-value="fieldValue" @update:model-value="controlIntent.change">
-        <el-tab-pane v-for="option in options" :key="String(option.value)" :name="option.value" :label="option.label"
+        <el-tab-pane v-for="option in options" :key="`${typeof option.value}:${option.value}`" :name="option.value" :label="option.label"
           :disabled="!isCurrentFieldEditable || option.disabled === true" />
       </el-tabs>
       <el-select
@@ -37,7 +37,7 @@ AI用途：需要理解 field select 的实际渲染结构、slot/toolbar/状态
         <template #label>{{ selectedLabel }}</template>
         <el-option
           v-for="option in options"
-          :key="String(option.value)"
+          :key="`${typeof option.value}:${option.value}`"
           :label="option.label"
           :value="option.value"
           :disabled="option.disabled || undefined"
