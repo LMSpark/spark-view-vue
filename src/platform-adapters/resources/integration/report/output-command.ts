@@ -5,8 +5,8 @@
  * AI用途：按业务键、版本与摘要复验，文件变化不能覆盖旧证据。
  */
 import {DataSet,bindDataSetReadonlyCommandQuery,ensureDataSetResourceView} from '@spark-appworks/spark-data'
-import {captureReportOutput,type ReportOutputOrder} from '@spark-appworks/spark-report'
-import {isRecord} from '@spark-appworks/spark-utils'
+import {captureReportOutput,type ReportFileEvidence,type ReportOutputOrder} from '@spark-appworks/spark-report'
+import {isRecord,sha256} from '@spark-appworks/spark-utils'
 import {exactFileContentPath,exactFileName} from '../../../api/design/lowcode-file-identity'
 import {fingerprint} from '../../../api/request-input-shared'
 import {lowcodeApi,lowcodeHttp} from '../../../lowcode-http'
@@ -39,7 +39,9 @@ export function prepareReportDelivery(order:ReportOutputOrder, initial:OutputSou
   }
   guard()
 
-  const readHash = async () => {
+  type ReceiveFile = (fileName:string,bytes:Uint8Array)=>Promise<void>
+  const readHash = async (receiveFile?:ReceiveFile) => {
+    let content: Uint8Array | undefined
     guard()
     const ds = DataSet.fromJson({scenarioId,tables:{}})
     try {
@@ -49,9 +51,19 @@ export function prepareReportDelivery(order:ReportOutputOrder, initial:OutputSou
       view.queryConfig = {...view.queryConfig,pagination:'none'}
       bindDataSetReadonlyCommandQuery(view,{resource,guard,derivedQueries:'bound-view-only',loadRows:async()=>{
         guard()
-        const sha256 = await lowcodeApi.design.readFileHash({appType:data.saveType,customPath:data.savePath,fileName,isCrossEnterprise:false})
+        const locator = {appType:data.saveType,customPath:data.savePath,fileName,isCrossEnterprise:false}
+        if (receiveFile) {
+          const bytes = await lowcodeApi.design.readFileBytes(locator)
+          guard()
+          if (!bytes.length) throw Error('原报表文件为空')
+          content = new Uint8Array(bytes)
+          const digest = await sha256(content)
+          guard()
+          return [{fileName,sha256:digest}]
+        }
+        const digest = await lowcodeApi.design.readFileHash(locator)
         guard()
-        return [{fileName,sha256}]
+        return [{fileName,sha256:digest}]
       }})
       const result = await view.requestRefresh({defer:false})
       guard()
@@ -59,11 +71,19 @@ export function prepareReportDelivery(order:ReportOutputOrder, initial:OutputSou
       if (result.refreshStatus !== 'read' || view.rows.length !== 1 || row?.['fileName'] !== fileName ||
         typeof row['sha256'] !== 'string') throw Error('原文件摘要未能回读')
       view.captureReadRow(row,['fileName','sha256'])()
-      return original.verify(row['sha256'],tenantId,previous)
+      const evidence = original.verify(row['sha256'],tenantId,previous)
+      if (receiveFile) {
+        if (!content) throw Error('未取得原报表内容')
+        guard()
+        await receiveFile(fileName,content)
+        guard()
+      }
+      return evidence
     } finally {ds.destroy()}
   }
 
-  return {reopen:!!previous, async execute() {
+  return {reopen:!!previous,record:(proof:ReportFileEvidence)=>original.record(proof,tenantId), async execute(receiveFile?:ReceiveFile) {
+    if (receiveFile && !previous) throw Error('下载须持有原成果证据')
     guard()
     const fresh = await read()
     guard()
@@ -81,10 +101,10 @@ export function prepareReportDelivery(order:ReportOutputOrder, initial:OutputSou
       })
     }
     try {
-      const proof = await readHash()
+      const proof = await readHash(receiveFile)
       guard()
       order.receive(proof)
-      return previous ? '原成果摘要一致，未重新出件' : '出件已确认，文件摘要已回读'
+      return receiveFile ? '原文件字节核对一致，已交给下载器' : previous ? '原成果摘要一致，未重新出件' : '出件已确认，文件摘要已回读'
     } catch (cause) {
       if (previous) throw cause
       throw Error('出件已确认，原成果核验或交接未完成，禁止重复出件',{cause})

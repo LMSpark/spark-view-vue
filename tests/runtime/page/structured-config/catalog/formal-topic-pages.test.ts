@@ -1,4 +1,5 @@
 import {DataSet,DataViewLocalQuery} from '@spark-appworks/spark-data'
+import {binding,businessPage,menuGrant} from '../../runtime/business-file.fixture'
 import {captureExcelImportHistory} from '@/platform-adapters/resources/semi-structured/excel-import/catalog/import-ledger'
 import {createHash} from 'node:crypto'
 import {resolve} from 'node:path'
@@ -159,6 +160,25 @@ describe('formal topic catalog pages', () => {
       expect(state.http.reads).toHaveLength(before)
       expect(wrapper.text()).toContain('当前应用工作流')
     }finally{release();catalog.mockRestore()}
+  })
+
+  it('已发布的业务按钮按目标行的正式外键读取文件与分表，禁止重新导入',async()=>{
+    state.http.records['Base_ImportData_log']=['L1','L2'].map(id=>({rowid:id,batch_id:id,type:'excel',import_status:'success',uploadFileName:'同名.xlsx'}))
+    state.http.records['Base_ImportData_log_table']=[
+      {rowid:'D1',log_id:'L1',db_name:'db',table_name:'other',row_count:9},
+      {rowid:'D2',log_id:'L2',db_name:'db',table_name:'orders',row_count:17},
+    ]
+    const request = state.http.request.bind(state.http)
+    const spy=vi.spyOn(state.http,'request').mockImplementation(async config=>{
+      if(config.url===`/api/FormDesign/menus/withPermissions/${state.appId}/U`)return menuGrant()
+      return request(config)
+    })
+    const f=await businessPage({projectId:state.appId,command:'business.readExcelImport',input:{...binding,logField:'sourceLog'},
+      ui:{browseFiles:vi.fn(),showConfirm:vi.fn(),downloadFile:vi.fn()}})
+    try {
+      await expect(f.run()).resolves.toMatchObject({id:'L2',details:[{key:'D2',table:'orders',written:17}]})
+      expect(spy.mock.calls.every(([config])=>config.url!=='/api/File/importExcel')).toBe(true)
+    }finally{spy.mockRestore();f.runtime.dispose()}
   })
 
   it('从原业务视图的已读正式键反查同名工作簿，切行后原查询失效',async()=>{

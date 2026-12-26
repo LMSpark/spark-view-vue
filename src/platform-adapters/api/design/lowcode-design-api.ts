@@ -4,7 +4,7 @@
  * 边界：请求后核对 scope；列表不推断发布指针，删除回列确认不提供 CAS。
  * AI用途：按实际 N__filename 历史定位文件，上传确认交给文件上传 owner。
  */
-import { isRecord, isRequestError, type HttpClientBase } from '@spark-appworks/spark-utils'
+import { isRecord, isRequestError, sha256, type HttpClientBase } from '@spark-appworks/spark-utils'
 
 import { captureFileScope, FileMutationNotDispatchedError } from './file-mutation-state.js'
 import { LowcodeApiError } from '../core/lowcode-api-error.js'
@@ -205,9 +205,9 @@ export class LowcodeDesignApi {
     }
     const bytes = await this.readFileBytes(locator)
     scope.assertCurrent()
-    const digest = await globalThis.crypto.subtle.digest('SHA-256', new Uint8Array(bytes).buffer)
+    const digest = await sha256(bytes)
     scope.assertCurrent()
-    return [...new Uint8Array(digest)].map(value => value.toString(16).padStart(2, '0')).join('')
+    return digest
   }
 
   /** 读取正式文件最后修改时间；该时间仅作为文件缓存版本，不是业务记录版本。 */

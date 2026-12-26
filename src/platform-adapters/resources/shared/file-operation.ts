@@ -12,7 +12,7 @@ import {lowcodeApi} from '../../lowcode-http'
 /** 仅可由原业务调用传入，不从路由或模板行构造。一次授权只对应一次用户确认。 */
 type FileOperation = Readonly<{
   /** 原调用持有的单次授权，原对象不可复用。 */
-  order: object
+  order: Readonly<{claim():void}>
   /** 原资源场景。 */
   scenarioId: string
   /** 正式资源身份。 */
@@ -54,6 +54,7 @@ export async function submitFileOperation(input: FileOperation): Promise<string>
           if (!started) return
           guard()
           if (consumed.has(order)) throw Error('原文件操作不能再次派发')
+          order.claim()
           consumed.add(order)
           attempt.dispatched = true
         })

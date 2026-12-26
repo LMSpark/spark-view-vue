@@ -77,7 +77,9 @@ export async function reviewExcelInput(input: ExcelInputReviewRequest) {
   const source = {schemeId, scheme, nodes, fields, rules, file,...(input.runtime ? {runtime:input.runtime} : {})}
   if (input.submit) {
     if (!original || !input.runtime || input.previewNode) throw Error('正式导入缺少原基准或运行输入')
-    const prepared = await original.prepareImport({...source,runtime:input.runtime})
+    const projectId = lowcodeApi.readRequestScope().headers['X-AppId']
+    if (!projectId) throw Error('正式导入缺少当前应用')
+    const prepared = await original.prepareImport({...source,projectId,runtime:input.runtime})
     check()
     return {baseline:original,changes:[],prepared,nodes:nodes.length,fields:fields.length,rules:rules.length}
   }

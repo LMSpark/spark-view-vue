@@ -1,3 +1,4 @@
+import {businessPage,binding,menuGrant,permitted} from '../../runtime/business-file.fixture'
 import {readSingleExportLayout} from '@spark-appworks/spark-batch'
 import type {PageSelectedFile} from '@spark-appworks/spark-component'
 import {expect, it, vi} from 'vitest'
@@ -17,7 +18,7 @@ const scope = vi.hoisted(() => ({tenant:'tenant'}))
 vi.mock('@/platform-adapters/lowcode-http', () => ({
   get lowcodeHttp() {return state.http},
   lowcodeDesignFileUpload: async () => {throw new Error('unexpected upload')},
-  lowcodeApi: {readRequestScope: () => ({token: 'scope', headers: {'X-AppId': 'D99A1DCE9894698799101EFD70F8FC76','tenant-id':scope.tenant}}), dataSpace: {
+  lowcodeApi: {session:{get:()=>({identity:{userId:'U1'}})},readRequestScope: () => ({token: 'scope', headers: {'X-AppId': 'D99A1DCE9894698799101EFD70F8FC76','tenant-id':scope.tenant}}), dataSpace: {
     get runtime() {return state.runtime}, design: {
       readSpaceDefinition: async ({dataSpaceId}: {dataSpaceId: string}) => ({dataSpaceId, name: 'Excel'}),
       readModelBatch: async ({dataSpaceId, metaNames}: {dataSpaceId: string; metaNames: string[]}) => (dataSpaceId === EXCEL_DESIGN ? excelDesignModels() : dataSpaceId === SOURCE_SCENE ? await sourceModels() : dataSpaceId===EXCEL_DICTIONARY?excelDictionaryReferenceModels():topicModels(dataSpaceId)).filter(model => metaNames.includes(model.metaName)),
@@ -200,7 +201,8 @@ it('sends only selected detail rows and projected rules on explicit trial and di
 
 it.each(['success','error'])('rechecks the order and refuses conflicting import receipts (%s) without replay',async type=>{
   completeDesign()
-  const order={schemeId:'E1',params:'{"p":1}',values:'{"dict":{"v":1}}',assertCurrent:vi.fn()}
+  for (const node of state.http.records['Base_ImportData_Config']!) node['relatedappid']='D99A1DCE9894698799101EFD70F8FC76'
+  const order={schemeId:'E1',params:'{"p":1}',values:'{"dict":{"v":1}}',assertCurrent:vi.fn(),claim:vi.fn()}
   const {wrapper,click}=await open('E1','/editor',{browseFiles:browse,importOrder:order})
   await vi.waitFor(()=>expect(wrapper.text()).toContain('固定导入输入'))
   expect(wrapper.text()).not.toContain('按原方案正式导入')
@@ -224,4 +226,44 @@ it.each(['success','error'])('rechecks the order and refuses conflicting import 
     expect(form[0]?.get('upCtrl_Input')).toBeInstanceOf(File)
     expect(wrapper.text()).not.toContain('按原方案正式导入')
   } finally {spy.mockRestore()}
+})
+
+it.each(['accepted','revoked','wrongApp','cancel','changed','switchRow'])('published workbook action %s uses the original scheme and user',async mode=>{
+  completeDesign()
+  const projectId='D99A1DCE9894698799101EFD70F8FC76'
+  const nodes=state.http.records['Base_ImportData_Config']!
+  for (const node of nodes) node['relatedappid']=projectId
+  if(mode==='wrongApp')nodes[1]!['relatedappid']='other'
+  let checks=0
+  const posted:FormData[]=[]
+  const request=state.http.request.bind(state.http)
+  const spy=vi.spyOn(state.http,'request').mockImplementation(async config=>{
+    if(config.url === `/api/FormDesign/menus/withPermissions/${projectId}/U1`){
+      checks++
+      return menuGrant({...permitted,hasPermission:mode!=='revoked'||checks===1})
+    }
+    if(config.url !== '/api/File/importExcel')return request(config)
+    config.onTransportAttempt?.(true)
+    if(config.data instanceof FormData)posted.push(config.data)
+    return {Code:200,Type:'success',Message:'导入成功'}
+  })
+  const showConfirm=vi.fn(async()=>true)
+  const f=await businessPage({projectId,command:'business.importExcel',input:{...binding,schemeId:'E1',paramsField:'params',valuesField:'values'},
+    ui:{browseFiles:browse,showConfirm,downloadFile:vi.fn()}})
+  try{
+    showConfirm.mockImplementation(async()=>{
+      if(mode==='switchRow')f.view.setCurrentRow(f.view.rows[1]!)
+      if(mode==='changed')nodes[1]!['sheetName']='changed'
+      return mode!=='cancel'
+    })
+    if(mode==='accepted'){
+      await expect(f.run()).resolves.toContain('批次未定位')
+      expect(posted[0]?.get('encodingId')).toBe('E1')
+      expect(posted[0]?.get('params')).toBe('{"p":1}')
+      expect(posted[0]?.get('values')).toBe('{"dict":{"v":1}}')
+      await expect(f.run()).rejects.toThrow('禁止重发')
+    }else await expect(f.run()).rejects.toThrow()
+    expect(checks).toBe(mode==='accepted'||mode==='revoked'?2:1)
+    expect(posted).toHaveLength(mode==='accepted'?1:0)
+  } finally {spy.mockRestore();f.runtime.dispose()}
 })

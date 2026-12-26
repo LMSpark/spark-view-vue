@@ -51,11 +51,19 @@ it('rejects incomplete or misattributed input and unsupported files', async () =
 
 it('核原方案、工作簿、参数及二级值后才交派发，不把缺失外部值补成可执行命令',async()=>{
   const runtime = {params:'{"n":1}', values:'{"dict":{"enabled":1}}'}
-  const source = {...input(),runtime}
+  const source = {...input(),runtime,projectId:'app'}
   const original = await ExcelImportInput.capture(source)
   expect(await original.prepareImport(source)).toEqual({encodingId:'E1',file:source.file,...runtime})
   for (const patch of [{params:'{}'},{values:'{}'},{params:'[]'},{values:'{"a":2}'}]) {
     await expect(original.prepareImport({...source,runtime:{...runtime,...patch}})).rejects.toThrow()
   }
   await expect(original.prepareImport({...source,file:new File(['two'],'订单.xlsx')})).rejects.toThrow('工作簿')
+})
+
+it('原方案虽未变更，明细节点或本次应用不一致仍拒绝正式导入',async()=>{
+  const source={...input(),runtime:{params:'{}',values:'{}'},projectId:'app'}
+  source.nodes[1]!.relatedappid='other'
+  const original=await ExcelImportInput.capture(source)
+  await expect(original.prepareImport(source)).rejects.toThrow('当前导入应用')
+  await expect(original.prepareImport({...source,projectId:'other'})).rejects.toThrow('当前导入应用')
 })

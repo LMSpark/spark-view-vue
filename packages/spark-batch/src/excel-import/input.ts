@@ -43,6 +43,14 @@ type Input = Readonly<{
   rules: readonly DataRow[]
 }>
 
+/** 正式派发还必须持有当前业务应用，不能把同一方案中的其他应用当作隐式授权。 */
+type Submission = Input & Readonly<{
+  /** 当前登录会话的应用键。 */
+  projectId:string
+  /** 本次确定的两类运行输入。 */
+  runtime:RuntimeInput
+}>
+
 function key(value: unknown): string {
   if (typeof value !== 'string' || !value.trim() || value !== value.trim()) throw Error('导入配置缺少有效身份、目标或字段名')
   return value
@@ -122,9 +130,9 @@ async function fingerprints(input: Input): Promise<ReadonlyMap<string, string>> 
   if (!('subtle' in crypto)) throw Error('当前浏览器环境不支持文件摘要，无法核对导入输入')
   const bytes = await file.arrayBuffer()
   if (bytes.byteLength !== file.size) throw Error('工作簿未读取完整')
-  const digest = await crypto.subtle.digest('SHA-256', bytes)
+  const digest = await sha256(new Uint8Array(bytes))
   const hashes = await Promise.all([...parts].map(async ([part, text]) => [part, await sha256(text)] as const))
-  return new Map<string, string>([['工作簿', JSON.stringify([file.name, ...new Uint8Array(digest)])], ...hashes])
+  return new Map<string, string>([['工作簿', JSON.stringify([file.name, digest])], ...hashes])
 }
 
 /** 本次导入输入的只读基准。复核不得推进基准，换版必须由用户明确重新固定。 */
@@ -143,7 +151,9 @@ export class ExcelImportInput {
   }
 
   /** 只为已明确提供运行输入的原次请求准备传输，异步核对期间不再读取可变调用参数。 */
-  async prepareImport(input: Input & Readonly<{runtime: RuntimeInput}>) {
+  async prepareImport(input: Submission) {
+    const projectId = key(input.projectId)
+    if (input.nodes.some(node=>node['relatedappid'] !== projectId)) throw Error('配置节点不属于当前导入应用')
     if (!isRecord(input.runtime)) throw Error('缺少明确运行参数')
     const original = {...input, runtime:runtimeInput(input.runtime)}
     const changes = await this.compare(original)

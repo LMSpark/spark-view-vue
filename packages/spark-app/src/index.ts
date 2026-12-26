@@ -87,6 +87,7 @@ export { setupRouterGuards } from './router/guards'
 export { DynamicRouter, createDynamicRouter } from './router/dynamic'
 export type { DynamicRouterOptions } from './router/dynamic'
 export type {
+  PublishedPageCommandSource,
   RuntimePageNavigationReceipt,
   RuntimePageNavigationReceiptState,
   RuntimePagePublicationManifest,

@@ -39,7 +39,7 @@ import rule from './tool/rule.json?raw'
 import script from './tool/script.js?raw'
 import style from './tool/style.css?raw'
 
-const scenarioId = 'FB291E325272007AEED8921C28B93CFD'
+import {reportScenarioId as scenarioId} from '@/platform-adapters/resources/integration/report/business-output'
 const key = (model: string, view = 'default') => buildDataViewKey(model, view, scenarioId)
 const {sparkConsume} = useSparkComponent({type: 'report-management-page'})
 const pageService = consumeRequiredPageService(sparkConsume, 'report-management-page')

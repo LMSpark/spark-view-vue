@@ -8,9 +8,9 @@
     "pathCandidateCount compares case-sensitive shapes with whole parameter segments only, methodCandidateCount further requires an explicit literal method on the same request object.",
     "dispatches are observed literal arguments to private methods, not all possible runtime values. No entry proves a request or permission."
   ],
-  "consumerCount": 256,
-  "directUnmatchedCount": 102,
-  "productionConsumerCount": 81,
+  "consumerCount": 257,
+  "directUnmatchedCount": 103,
+  "productionConsumerCount": 82,
   "consumers": [
     {
       "expression": "/api/ai-agent/create",
@@ -1666,7 +1666,7 @@
     {
       "expression": "/api/File/report/export",
       "sourceFile": "src/platform-adapters/resources/integration/report/output-command.ts",
-      "sourceLine": 76,
+      "sourceLine": 96,
       "scope": "app-composition",
       "method": "POST",
       "pathCandidateCount": 1,
@@ -1675,7 +1675,7 @@
     {
       "expression": "/api/File/importExcel",
       "sourceFile": "src/platform-adapters/resources/semi-structured/excel-import/import-command.ts",
-      "sourceLine": 48,
+      "sourceLine": 50,
       "scope": "app-composition",
       "method": "POST",
       "pathCandidateCount": 1,
@@ -1694,6 +1694,15 @@
       "expression": "/api/File/excel-transform/preview",
       "sourceFile": "src/platform-adapters/resources/semi-structured/excel-import/layout-preview.ts",
       "sourceLine": 81,
+      "scope": "app-composition",
+      "method": "POST",
+      "pathCandidateCount": 1,
+      "methodCandidateCount": 1
+    },
+    {
+      "expression": "/api/FormDesign/menus/withPermissions/{dynamic}/{dynamic}",
+      "sourceFile": "src/platform-adapters/resources/shared/business-file-permission.ts",
+      "sourceLine": 48,
       "scope": "app-composition",
       "method": "POST",
       "pathCandidateCount": 1,

@@ -1,7 +1,7 @@
 import {afterEach, describe, expect, it} from 'vitest'
 import {DataSet} from '@spark-appworks/spark-data'
 import {type PageRuntime, PageTool} from '@spark-appworks/spark-project-model'
-import {NativePageRuntimeSession} from '../router/native-page-runtime-session'
+import {NativePageRuntimeSession, type NativePageRuntimeAcquireInput} from '../router/native-page-runtime-session'
 
 const sessions: NativePageRuntimeSession[] = []
 afterEach(() => {for (const session of sessions.splice(0)) session.dispose()})
@@ -270,8 +270,8 @@ it('does not reuse an optional binding as a required binding on the same target'
   const session=new NativePageRuntimeSession()
   sessions.push(session)
   const edit='META@Orders@edit'
-  const options={...identity(),loadScenario:async(id:string)=>data(id),
-    nodeInputs:{declarations:{orderKey:{type:'string' as const,fixed:'K',viewKey:edit}},args:{}}}
+  const options:NativePageRuntimeAcquireInput={...identity(),loadScenario:async(id:string)=>data(id),
+    nodeInputs:{declarations:{orderKey:{type:'string',fixed:'K',viewKey:edit}},args:{}}}
   const optional=session.acquire({...options,optionalViewKeys:[edit]})
   await optional.load()
   expect(optional.resolveView(edit)).toBeUndefined()

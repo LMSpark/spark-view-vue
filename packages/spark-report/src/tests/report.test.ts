@@ -152,7 +152,7 @@ it('核对原行、模板、存储目录和再读字节，换行、换件或换�
   await business.refresh()
   business.setCurrentRow(business.rows[0]!)
   const order={business,rowId:'O1',reportId:'R1',version:'V1',saveType:'upload',savePath:'original/01',
-    format:'pdf' as const,assertCurrent:()=>undefined,receive:()=>undefined}
+    format:'pdf' as const,assertCurrent:()=>undefined,claim:()=>undefined,receive:()=>undefined}
   try {
     const source={id:'R1',version:'V1',model:'D1',name:'单据',appId:'APP',appName:'应用'}
     const scope=describeReportScope([{...main,id:'M1'}],[])
@@ -162,6 +162,9 @@ it('核对原行、模板、存储目录和再读字节，换行、换件或换�
     expect(result.accept(response,'tenant')).toBe('O1.pdf')
     expect(()=>result.accept(response,'other')).toThrow()
     const proof=result.verify('a'.repeat(64),'T')
+    expect(result.record(proof,'T')).toMatchObject({rowId:'O1',reportId:'R1',version:'V1',fileName:'O1.pdf',receipt:JSON.stringify(proof)})
+    expect(()=>result.record(proof,'another')).toThrow('成果证据')
+    expect(()=>result.record({...proof,identity:'other'},'T')).toThrow('成果证据')
     expect(()=>result.verify('b'.repeat(64),'T',proof)).toThrow()
     expect(()=>result.verify(proof.sha256,'OTHER',proof)).toThrow()
     expect(()=>captureReportOutput({...order,savePath:'a/../b'},source,scope)).toThrow()

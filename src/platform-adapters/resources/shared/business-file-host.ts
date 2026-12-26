@@ -1,0 +1,148 @@
+/**
+ * @module app:resources/shared/business-file-host
+ * 职责：将已发布的业务按钮、本人有效功能标签和原查询行绑定成一次文件操作。
+ * 边界：路由、脚本、设计稿不能替换动作参数。配置只声明用途，不能授予权限。
+ * AI用途：先核发布原文，再读原业务行。选件或确认后重新查询该人、该节点的正式标签。
+ */
+import type {PublishedPageCommandSource} from '@spark-appworks/spark-app'
+import type {PageCommandHost, PageServiceCapability} from '@spark-appworks/spark-component'
+import {isDataViewKey,parseDataViewKey,type DataView} from '@spark-appworks/spark-data'
+import {isRecord} from '@spark-appworks/spark-utils'
+import {captureBusinessFilePermission} from './business-file-permission'
+
+/** 业务文件命令仅使用确认、选件和下载三种页面交互能力。 */
+type Interaction = Pick<PageServiceCapability,'showConfirm'|'browseFiles'|'downloadFile'>
+
+/** 只在原页面的一次用户交互内有效。 */
+export type BusinessFileCall = Readonly<{
+  /** 发布工具的所属应用。 */
+  projectId:string
+  /** 明确选行的原视图。 */
+  business:DataView
+  /** 原业务正式主键。 */
+  rowId:string
+  /** 宿主提供的确认及文件选择。 */
+  ui:Interaction
+  /** 只读已核对的发布配置。 */
+  options(name:string):string
+  /** 读取配置指定的业务字段并登记原行守卫。 */
+  read(name:string):string
+  /** 同步复核本次页面、执行域和读取过的字段。 */
+  check():void
+  /** 通过独立 DataView 再查当前人的许可。 */
+  verify():Promise<void>
+  /** 一次确认只允许派发一次。 */
+  claim():void
+}>
+
+function declaration(rule:string, name:string, input:unknown) {
+  if (!isRecord(input) || !['business.importExcel','business.readExcelImport','business.exportReport','business.verifyReport','business.downloadReport'].includes(name)) return undefined
+  const nodes:unknown = JSON.parse(rule)
+  if (!Array.isArray(nodes)) return undefined
+  const pending:unknown[] = nodes.slice()
+  const matches: Array<Record<string,unknown>> = []
+  while (pending.length) {
+    const node = pending.pop()
+    if (!isRecord(node)) continue
+    if (Array.isArray(node['children'])) {
+      for (const child of node['children']) pending.push(child)
+    }
+    const props = node['props']
+    if (node['type'] !== 'r-button' || !isRecord(props) || props['action'] !== 'host-command' || props['command'] !== name) continue
+    const fixed = props['input']
+    if (isRecord(fixed) && Object.keys(fixed).length === Object.keys(input).length &&
+      Object.entries(fixed).every(([key,value]) => typeof value === 'string' && !!value.trim() &&
+        value === value.trim() && Object.hasOwn(input,key) && input[key] === value)) matches.push(fixed)
+  }
+  return matches.length === 1 ? matches[0] : undefined
+}
+
+function capture(source:PublishedPageCommandSource, fixed:Record<string,unknown>, signal:AbortSignal) {
+  const {runtime,scenarioId} = source
+  const generation = runtime.generation
+  const options = (name:string) => {
+    const value = fixed[name]
+    if (typeof value !== 'string' || !value.trim() || !Object.hasOwn(fixed,name)) throw Error(`缺少文件动作声明 ${name}`)
+    return value
+  }
+  const key = options('dataViewKey')
+  const parsed = parseDataViewKey(key)
+  if (!isDataViewKey(key) || parsed?.scope !== scenarioId || parsed.crossPage) throw Error('文件动作必须绑定当前主场景的完整视图键')
+  const business = runtime.resolveView(key), row = business?.currentRow
+  const pk = business?.effectivePkFields[0]
+  if (!business || !row || !pk || business.effectivePkFields.length !== 1 || business.dataTable?.resourceType !== 'database-table'
+    || business.dataTable.modelBinding?.modelName !== parsed.tableName || business.dataSet?.scenarioId !== scenarioId) {
+    throw Error('未选中唯一的正式业务行')
+  }
+  const rowId = business.getPkKey(row)
+  if (typeof rowId !== 'string' || !rowId.trim() || row[pk] !== rowId) throw Error('文件动作缺少原行正式键')
+  const checks = [business.captureReadRow(row,[pk])]
+  const permission = captureBusinessFilePermission({
+    projectId:source.projectId, nodeId:source.nodeId, scenarioId, tagId:options('tagId'),
+    check() {
+      source.readRule()
+      if (signal.aborted || runtime.generation !== generation || runtime.resolveView(key) !== business ||
+        business.currentRow !== row || !business.currentRowExplicit || business.getPkKey(row) !== rowId ||
+        business.hasEditingChanges() || business.dirtyTracking.hasPendingChanges() || business.hasUnconfirmedSave) {
+        throw Error('业务行已变化、未明确选择或存在未确认编辑')
+      }
+      for (const guard of checks) guard()
+    },
+  })
+  permission.check()
+  const read = (name:string) => {
+    const field = options(name)
+    const original = business.captureReadRow(row,[field])
+    original()
+    const value = row[field]
+    if (typeof value !== 'string' || !value.trim()) throw Error(`缺少原查询业务字段 ${field}`)
+    checks.push(()=>{original();if(row[field] !== value)throw Error('业务输入已变化')})
+    return value
+  }
+  return {projectId:source.projectId, rowId, business, options, read, ...permission}
+}
+
+/** 每个已发布页面实例独占一份派发记录。重开时不自动重发，验件仍需独立获准。 */
+export function createBusinessFileHost(source:PublishedPageCommandSource, interaction:()=>Interaction):PageCommandHost {
+  const claimed = new Set<string>()
+  let busy = false
+  return {
+    runtime:source.runtime,
+    assertCurrent() {source.readRule()},
+    supportsCommand(name,input) {
+      return !!declaration(source.readRule(),name,input)
+    },
+    async invoke(name,input,signal) {
+      const fixed = declaration(source.readRule(),name,input)
+      if (!fixed || busy) throw Error('未找到唯一的已发布文件动作或原操作尚未结束')
+      const call = capture(source,fixed,signal)
+      const id = JSON.stringify([name,call.business.dataSet?.scenarioId,call.business.dataTable?.modelBinding?.modelId,
+        call.rowId,call.options(name === 'business.readExcelImport' ? 'logField' : name === 'business.importExcel' ? 'schemeId' : 'reportId')])
+      if (claimed.has(id)) throw Error('原文件操作已确认或结果待核，禁止重发')
+      const claim = () => {
+        call.check()
+        if (claimed.has(id)) throw Error('原操作不得重发')
+        claimed.add(id)
+      }
+      busy = true
+      try {
+        const request = {...call,ui:interaction(),claim}
+        if (name === 'business.readExcelImport') {
+          const {inspectBusinessImport} = await import('../semi-structured/excel-import/catalog/import-ledger')
+          const logField = call.options('logField')
+          call.read('logField')
+          await call.verify()
+          const result = await inspectBusinessImport({view:call.business,logField,assertCurrent:call.check})
+          call.check()
+          return result
+        }
+        if (name === 'business.importExcel') {
+          const {importBusinessWorkbook} = await import('../semi-structured/excel-import/business-import')
+          return await importBusinessWorkbook(request)
+        }
+        const {deliverBusinessReport} = await import('../integration/report/business-output')
+        return await deliverBusinessReport(request,name === 'business.downloadReport' ? 'download' : name === 'business.verifyReport' ? 'verify' : 'export')
+      } finally {busy = false}
+    },
+  }
+}

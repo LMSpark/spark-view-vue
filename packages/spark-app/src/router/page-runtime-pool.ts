@@ -194,6 +194,20 @@ function hasCompleteNavigationReceipt(receipt: RuntimePageNavigationReceipt | un
   })
 }
 
+/** 发布页的命令入口。始终读取本次验明的原始规则，不从脚本、路由参数或编辑稿恢复声明。 */
+export type PublishedPageCommandSource = Readonly<{
+  /** 绑定的当前调用。 */
+  runtime: PageRuntime
+  /** 正式工具所属应用。 */
+  projectId: string
+  /** 通过个人入口核对的节点。 */
+  nodeId: string
+  /** 蓝图导航绑定的主场景。 */
+  scenarioId: string
+  /** 核发布证明与当前代次，返回本次核过摘要的规则。 */
+  readRule(): string
+}>
+
 /** 实例池依赖：页面渲染组件、工具文件读取、场景装配、当前导航树与路由刷新。 */
 export type PageRuntimePoolOptions = Readonly<{
   /** 渲染页面调用实例的组件，接收 pageRuntime 与 routeSnapshot。 */
@@ -222,6 +236,8 @@ export type PageRuntimePoolOptions = Readonly<{
   readCurrentRoute?: () => RouteLocationNormalizedLoaded
   /** 已提交的应用授权投影，独立于平台或公开导航的当前展示。 */
   readApplicationNavTree?: () => RuntimeNavigation | null
+  /** 仅在发布页没有专属命令宿主时按正式来源装配。 */
+  createPublishedHost?: (source: PublishedPageCommandSource) => PageCommandHost
   /** 按目标路由准备本次页面调用的显式输入。 */
   preparePageCall?: (route: RouteLocationNormalizedLoaded) => Readonly<{
     scenarioInputs: NonNullable<PageRuntimeOptions['scenarioInputs']>
@@ -415,6 +431,7 @@ export class PageRuntimePool {
     let dataset = new Map<string, RuntimePagePublicationDataset>()
     let publication: RuntimePagePublicationResolution | undefined
     let receipt: RuntimePageNavigationReceipt | undefined
+    let verifiedRule: Readonly<{generation:number; text:string}> | undefined
     let publishedBindingInvalidated = false
     let unavailableGeneration: number | undefined
     let conflictGeneration: number | undefined
@@ -742,6 +759,7 @@ export class PageRuntimePool {
           const text = texts[index]
           if (typeof text !== 'string') throw new Error('工具文件读取结果缺少文本')
           page.hydrateFileText(command.fileName, text)
+          if (currentPublication && command.fileName === 'rule.json') verifiedRule = {generation, text}
         }
         page.markLoaded()
         pagedata = nextPagedata
@@ -793,7 +811,19 @@ export class PageRuntimePool {
           if (typeof reload !== 'function') throw new Error('页面渲染器缺少 reload 能力')
           await Reflect.apply(reload, renderer.value, [])
         } })
-        const capability = prepared?.createHost?.(runtime)
+        const nodeId = route.meta['nodeId'], scenarioId = route.meta['blueprintScenarioId']
+        const capability = prepared?.createHost?.(runtime) ?? (published && !prepared
+          && typeof nodeId === 'string' && nodeId.trim() && typeof scenarioId === 'string' && scenarioId === call.main
+          ? this.options.createPublishedHost?.({
+            runtime, projectId, nodeId, scenarioId,
+            readRule() {
+              assertSourceCurrent()
+              if (!runtime.isLoaded || runtime.source.mode !== 'published' || !publication
+                || verifiedRule?.generation !== runtime.generation || page.isDirty()
+                || page.getFileText('rule.json') !== verifiedRule.text) throw Error('PAGE_HOST_SOURCE_STALE')
+              return verifiedRule.text
+            },
+          }) : undefined)
         if (capability && capability.runtime !== runtime) throw new Error('PAGE_HOST_RUNTIME_MISMATCH')
         const host = capability && {
           runtime,

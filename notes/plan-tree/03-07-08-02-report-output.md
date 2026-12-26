@@ -26,13 +26,13 @@
 
 ### 现状与建设计划
 
-[spark-report](00-appworks-plan.md#package-spark-report)负责报表目录、版本和模型绑定的保存与回读。专题页面与宿主适配负责执行域和业务输入，[spark-data](00-appworks-plan.md#package-spark-data)提供数据执行基础。先核正式模板及渲染入口，再交任务和实际产物。文件能力仅在输出引用文件时接入。 [判断口径](00-appworks-plan.md#从现有包查建设计划)
+[spark-report](00-appworks-plan.md#package-spark-report)负责报表目录、版本和模型绑定的保存与回读，核对业务单据、限定目录及产物证据。专题页面与宿主适配负责执行域和业务输入，[spark-data](00-appworks-plan.md#package-spark-data)提供数据执行基础。先核正式模板及渲染入口，再交任务和实际产物。文件能力仅在输出引用文件时接入。 [判断口径](00-appworks-plan.md#从现有包查建设计划)
 
 | 交付项 | 已有功能与源码 | 优先动作 | 缺口或未证条件 | 建设与接收 |
 | --- | --- | --- | --- | --- |
-| [03-07-08-02-01](#03-07-08-02-01) 选择模板 | 报表页接收原业务 DataView 的单次调用，核正式主键、所属应用、模型与启用版本，再核关联范围。使用许可由原业务调用检查，切行、换版或撤权拒绝。[output.ts 50](../../packages/spark-report/src/output.ts#L50)、[report-management-page.vue 251](../../src/views/features/integration/report/ui/report-management-page.vue#L251) | 验证复用 | 具体业务宿主须把获准模板、业务视图、授权复核和存储范围传到页面。普通报表目录仅核来源，不能自行选择数据行或代授使用权。 | 使用人从单据选模板，按同版主键和可达明细确认范围 |
-| [03-07-08-02-02](#03-07-08-02-02) 生成正式成果 | 原业务确认后由独立 DataTable 命令经 DataView 提交 reportid、rowid、存储目录与格式。仅限本企业，服务查明细。响应逐项核 state、fileName、filePath，回包冲突或未知均禁止重发。[file-operation.ts 31](../../src/platform-adapters/resources/shared/file-operation.ts#L31)、[output-command.ts 76](../../src/platform-adapters/resources/integration/report/output-command.ts#L76)、[report-management-page.create-and-recovery.test.ts 495](../../tests/runtime/application/report/report-management-page.create-and-recovery.test.ts#L495) | 补齐功能 | 用获准单据和部署有效的独立存储目录验证整单明细。导出请求不带预期版本，前端重查不能证明服务在并发换版时使用了原版。 | 核获准单据及各层明细。接收人按原次取得可复核版本，不从本页列表造输入 |
-| [03-07-08-02-03](#03-07-08-02-03) 交付与再访问 | 独立文件查询读取 SHA-256，核企业与原业务身份后交回证据。重开传原证据只读复核，换件、换域或撤权拒绝。出件已确认但回读失败单独报告。[output-command.ts 42](../../src/platform-adapters/resources/integration/report/output-command.ts#L42)、[lowcode-design-api.ts 195](../../src/platform-adapters/api/design/lowcode-design-api.ts#L195)、[output.ts 81](../../packages/spark-report/src/output.ts#L81) | 核定合同 | 具体接收人还需保存并再次提供原证据。核二次生成后原版本仍可取、独立下载及撤权。摘要能发现覆盖，不能恢复被覆盖文件，也不能证明首次回读前未换件。 | 按原生成任务记录产物版本，接收方独立打开，撤权后再次核验 |
+| [03-07-08-02-01](#03-07-08-02-01) 选择模板 | 主项目在已核发布内容的业务页装配命令，按登录人、应用、节点和主场景核有效标签，按原行业务模型、模板、启用版本及明细范围提示确认。确认后复核，切行、换版或撤权即拒绝。[main.ts 340](../../src/main.ts#L340)、[business-file-permission.ts 27](../../src/platform-adapters/resources/shared/business-file-permission.ts#L27)、[business-output.ts 25](../../src/platform-adapters/resources/integration/report/business-output.ts#L25)、[output.ts 52](../../packages/spark-report/src/output.ts#L52)、[business-file-host.test.ts 140](../../tests/runtime/application/report/business-file-host.test.ts#L140) | 验证复用 | 本地范围为当前应用已声明的单据与模板。实服用正式发布动作和本人授权核对允许及拒绝各一例，普通目录与预览不授予出件权。 | 使用人从单据选模板，按同版主键和可达明细确认范围 |
+| [03-07-08-02-02](#03-07-08-02-02) 生成正式成果 | 从原行读取获准目录内的保存路径，确认后用正式命令按单据出件。核 state、文件名及路径，再查摘要。原实例派发后锁定同一操作，回读失败单列，不重发。[business-file-host.ts 106](../../src/platform-adapters/resources/shared/business-file-host.ts#L106)、[business-output.ts 64](../../src/platform-adapters/resources/integration/report/business-output.ts#L64)、[output-command.ts 96](../../src/platform-adapters/resources/integration/report/output-command.ts#L96)、[output.ts 84](../../packages/spark-report/src/output.ts#L84) | 补齐功能 | 导出入参没有预期版本，前端重查不能证明执行时仍用原版。用正式单据对照整单明细、执行版本和原件，核并发换版及首次读取前被覆盖的情形。 | 核获准单据及各层明细。接收人按原次取得可复核版本，不从本页列表造输入 |
+| [03-07-08-02-03](#03-07-08-02-03) 交付与再访问 | 结果视图可接收原行、模板版本、文件名、摘要与回执。新实例从有权读取的原业务行取回执，重新核接收资格、企业与原件，下载前比对实际字节并再次核许可。换件或撤权拒绝，不重新出件。[business-output.ts 77](../../src/platform-adapters/resources/integration/report/business-output.ts#L77)、[output-command.ts 56](../../src/platform-adapters/resources/integration/report/output-command.ts#L56)、[lowcode-design-api.ts 152](../../src/platform-adapters/api/design/lowcode-design-api.ts#L152)、[business-file-host.test.ts 111](../../tests/runtime/application/report/business-file-host.test.ts#L111) | 验证复用 | 本地范围为原回执已按业务规则留存且原件可取。实服需由业务方按原模型保存并重开回执，核独立接收、撤权与原件保留。摘要不能恢复被覆盖的版本。 | 按原生成任务记录产物版本，接收方独立打开，撤权后再次核验 |
 
 2026-12-21 [第 1271 批](../data-space-retirement-ledger.md#appworks-report-delete-1271)（03-07-08-02-01）复用[报表和版本管理](03-07-03-reports.md#03-07-03-01)的原键核对。删除回执与目录一致性分开验收。生成报告和交付产物仍待正式引擎合同。
 
@@ -54,6 +54,8 @@
 2026-12-22 [第 1284 批](../data-space-retirement-ledger.md#appworks-connections-1284)（01、02、03，本地复核，合并回归通过）。核对出件来源增加按原键独立读应用及版本键复核。未接业务行正式写入、产物版本和授权再访问。
 
 ## 验收标准
+
+2026-12-27 [第 1303 批](../data-space-retirement-ledger.md#appworks-business-file-1303)（01、02、03）。模板确认和有原件的独立接收已在本地接通。业务行出件可执行，服务并发换版与原任务版本对应待实证。验件与下载均不触发生成。已按主仓单批执行，测试及剩余条件见同批记录。
 
 2026-12-27 [第 1302 批](../data-space-retirement-ledger.md#appworks-local-integration-1302)（01、02、03，本地子步骤已验）。从原业务视图核模板，验证出件、只读复查及拒绝重发。见上表各项的实现、接收方与未证条件。
 

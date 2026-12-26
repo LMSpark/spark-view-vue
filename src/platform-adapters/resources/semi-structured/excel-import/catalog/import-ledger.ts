@@ -70,3 +70,31 @@ export function captureExcelImportHistory(scenarioId: string, current: () => voi
     },
   }
 }
+
+/** 业务入口以本次明确选中的原行外键查单个文件，核分表后再读原文件防止跨状态拼接。 */
+export async function inspectBusinessImport(origin: ExcelImportOrigin) {
+  const history = captureExcelImportHistory(LowcodeExcelImport.navigationScenarioId,origin.assertCurrent,origin)
+  const ds = await history.load()
+  try {
+    const view = ds.getView('original')
+    if (!view) throw Error('未装配原文件日志视图')
+    const exact = async () => {
+      history.assertCurrent()
+      const result = await view.requestRefresh({defer:false})
+      history.assertCurrent()
+      const row = view.rows[0]
+      if (result.refreshStatus !== 'read' || !row || view.rows.length !== 1 || !view.isCompleteResult(1)) {
+        throw view.loadingError ?? Error('未取得唯一原文件日志')
+      }
+      const check = view.captureReadRow(row,[...importLogFields])
+      check()
+      return {row,check}
+    }
+    const first = await exact()
+    const values = importLogFields.map(name=>first.row[name])
+    const result = await history.inspect(first.row,first.check)
+    const last = await exact()
+    if (importLogFields.some((name,i)=>last.row[name] !== values[i])) throw Error('原文件日志已变化，须重新核验')
+    return result
+  } finally {ds.destroy()}
+}

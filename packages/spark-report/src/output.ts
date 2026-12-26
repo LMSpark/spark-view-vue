@@ -36,6 +36,8 @@ export type ReportOutputOrder = Readonly<{
   format: 'docx'|'pdf'|'html'|'txt'
   /** 复查原服务查询下当前人的使用或再读权限。 */
   assertCurrent(): void
+  /** 仅在传输将开始时登记原次派发。 */
+  claim(): void
   /** 原证据存在时只允许回读，不能派发。 */
   original?: ReportFileEvidence
   /** 将已核文件证据交回原业务方。 */
@@ -77,6 +79,14 @@ export function captureReportOutput(order:ReportOutputOrder, source:Awaited<Retu
       if (!segment(tenant) || result['state']!=='success' || result['fileName']!==fileName ||
         result['filePath']!==[prefix,savePath,fileName].join('/')) throw Error('文件回执与原业务行或获准目录不符')
       return fileName
+    },
+    /** 只交付本次的已验身份与摘要，不把查询凭据带入接收视图。 */
+    record(evidence: ReportFileEvidence, tenantId:string) {
+      check()
+      if (!tenantId || evidence.tenantId !== tenantId || evidence.identity !== identity || !/^[0-9a-f]{64}$/.test(evidence.sha256)) {
+        throw Error('成果证据不属于原出件')
+      }
+      return Object.freeze({rowId,reportId,version,fileName,sha256:evidence.sha256,receipt:JSON.stringify(evidence)})
     },
     verify(hash:string, tenantId:string, previous?:ReportFileEvidence): ReportFileEvidence {
       check()

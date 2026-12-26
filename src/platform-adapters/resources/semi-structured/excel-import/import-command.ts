@@ -18,6 +18,8 @@ export type ExcelImportOrder = Readonly<{
   values:string
   /** 重核原业务查询、目标和导入许可。 */
   assertCurrent():void
+  /** 仅在传输将开始时登记原次派发。 */
+  claim():void
 }>
 
 /** 原命令的执行场景与输入核验。 */

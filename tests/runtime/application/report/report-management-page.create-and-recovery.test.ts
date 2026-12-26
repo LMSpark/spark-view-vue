@@ -504,7 +504,7 @@ it.each(['confirmed','reopen','replaced','stale','revoked','unknown','contradict
   await business.refresh()
   business.setCurrentRow(business.rows[0]!)
   const order={business,rowId:'O1',reportId:'R1',version:'V1',saveType:'upload',savePath:'original/01',
-    format:'pdf' as const,assertCurrent:()=>undefined,receive:()=>undefined}
+    format:'pdf' as const,assertCurrent:()=>undefined,claim:()=>undefined,receive:()=>undefined}
   const receive=vi.fn()
   let allowed=true
   const identity=JSON.stringify(['APP','D1','M1','orderId','V1',

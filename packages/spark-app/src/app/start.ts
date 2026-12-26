@@ -89,6 +89,9 @@ export type PageNodeOptions = {
   /** 核对蓝图、个人入口与发布证明，返回本次导航检查结果。 */
   resolvePageNavigationReceipt?: NonNullable<PageRuntimePoolOptions['resolvePageNavigationReceipt']>
   /** 按目标路由准备本次页面调用的显式输入。 */
+  /** 发布证明核验后的公共命令宿主，专属调用优先。 */
+  createPublishedHost?: NonNullable<PageRuntimePoolOptions['createPublishedHost']>
+  /** 为专属页面准备本次调用的参数和命令宿主，避免通用文件动作接管。 */
   preparePageCall?: NonNullable<PageRuntimePoolOptions['preparePageCall']>
   /** 认证状态检查（DynamicRouter 据此决定使用远程导航树还是 preAuthNavTree） */
   isAuthenticated?: () => boolean
@@ -330,6 +333,7 @@ export async function start(options: StartOptions): Promise<void> {
         ...(pageNode.readPageFiles ? {readPageFiles: pageNode.readPageFiles} : {}),
         ...(pageNode.resolvePagePublication ? {resolvePagePublication: pageNode.resolvePagePublication} : {}),
         ...(pageNode.resolvePageNavigationReceipt ? {resolvePageNavigationReceipt: pageNode.resolvePageNavigationReceipt} : {}),
+        ...(pageNode.createPublishedHost ? {createPublishedHost: pageNode.createPublishedHost} : {}),
         ...(pageNode.preparePageCall ? {preparePageCall: pageNode.preparePageCall} : {}),
         pageComponent, // SparkPageRenderer 或用户提供的组件，if 块已确保非空
         ...(pageNode.componentMap !== undefined && { componentMap: pageNode.componentMap }),

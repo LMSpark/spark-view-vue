@@ -52,6 +52,7 @@ import type {
 } from '@spark-appworks/spark-app'
 import { SparkPageRenderer, Spark, buildPageService } from '@spark-appworks/spark-component'
 import { loadLowcodeRuntimeScenario } from './platform-adapters/data-space/runtime'
+import {createBusinessFileHost} from './platform-adapters/resources/shared/business-file-host'
 import { preparePublishedContentAuthoringCall } from './views/features/application/smart-bid/authoring/ui/entry/content-authoring-target'
 import {preparePublishedSmartBidPageCall} from './views/features/application/smart-bid/authoring/ui/entry/publication/smart-bid-page-call'
 import { isRecord } from '@spark-appworks/spark-utils'
@@ -304,6 +305,7 @@ async function startApp() {
     startupLogger.info(`✅ componentMap: ${Object.keys(componentMap).length} 个组件, preAuthNav: ${preAuthNavTree.items.length} 个节点, publicPaths: ${publicPaths.size} 个`)
 
     let installedNavigationGuard: ProjectNavigationGuard | undefined
+    let fileInteraction: ReturnType<typeof buildPageService> | undefined
 
     // 6. 启动 SPARK 应用
     startupLogger.info('🚀 启动 SPARK 应用...')
@@ -335,6 +337,10 @@ async function startApp() {
         readPageFiles: readLowcodePageFiles,
         resolvePageNavigationReceipt: resolveLowcodePageNavigationReceipt,
         preparePageCall: route => preparePublishedContentAuthoringCall(route) ?? preparePublishedSmartBidPageCall(route),
+        createPublishedHost: source => createBusinessFileHost(source,()=>{
+          if (!fileInteraction) throw Error('文件动作的页面交互服务未就绪')
+          return fileInteraction
+        }),
         pageComponent: SparkPageRenderer,
         loadScenario: loadLowcodeRuntimeScenario,
         componentMap,
@@ -391,6 +397,7 @@ async function startApp() {
         // ── 认证路由守卫（应用路径） ──
         // publicPaths 从 Vue page registry scope='public' 自动派生，消除硬编码
         const navigationUi = buildPageService(router)
+        fileInteraction = navigationUi
         const navigationGuard = new ProjectNavigationGuard({
           router,
           reportRecovery: (cause) => navigationUi.showMessage(cause instanceof Error ? cause.message : String(cause), 'error'),

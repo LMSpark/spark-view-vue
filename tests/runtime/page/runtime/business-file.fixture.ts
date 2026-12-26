@@ -1,0 +1,49 @@
+import {DataSet,DataViewLocalQuery} from '@spark-appworks/spark-data'
+import {PageRuntime} from '@spark-appworks/spark-project-model'
+import type {PageServiceCapability} from '@spark-appworks/spark-component'
+import {createBusinessFileHost} from '@/platform-adapters/resources/shared/business-file-host'
+
+type BusinessFileTest = {
+  projectId:string
+  command:string
+  input:Record<string,string>
+  ui:Pick<PageServiceCapability,'showConfirm'|'browseFiles'|'downloadFile'>
+  evidence?:string
+}
+
+export const binding = {dataViewKey:'D1@Order@default',tagId:'TAG'}
+export const permitted = {rowid:'TAG',hasPermission:true,status:1}
+export function menuGrant(tag:unknown = permitted) {
+  return {Code:200,Type:'success',Result:{Count:1,Items:[{rowid:'NODE',conid:'D1',permCodes:[tag]}]}}
+}
+
+export async function businessPage({projectId,command,input,ui,evidence}:BusinessFileTest) {
+  const {ds,view}=makeBusinessData(evidence)
+  const runtime = new PageRuntime({pageId:'T1',scenarioIds:['D1'],mainScenarioId:'D1',loadScenario:async()=>ds})
+  await runtime.load()
+  await view.refresh()
+  view.setCurrentRow(view.rows[0]!)
+  const rule = JSON.stringify([{type:'r-space',children:[{type:'r-button',props:{action:'host-command',command,input}}]}])
+  const source = {runtime,projectId,nodeId:'NODE',scenarioId:'D1',readRule:()=>rule}
+  const host = createBusinessFileHost(source,()=>ui)
+  const controller = new AbortController()
+  const run = async () => host.invoke(command,input,controller.signal)
+  return {runtime,view,host,run,controller}
+}
+
+export function makeBusinessData(evidence?:string) {
+  const row = {orderId:'O1',sourceLog:'L2',folder:'original/01',receipt:evidence ?? '',params:'{"p":1}',values:'{"dict":{"v":1}}'}
+  const fields = Object.keys(row)
+  const ds=DataSet.fromJson({scenarioId:'D1',tables:{Receipt:{
+    resourceType:'static-data',columns:['rowId','reportId','version','fileName','sha256','receipt'].map(name=>({name,type:'string'})),
+    views:{default:{autoLoad:false}},
+  },Order:{
+    resourceType:'database-table',resourceId:'orders',modelBinding:{modelId:'M1',modelName:'Order'},
+    columns:fields.map(name=>({name,type:'string',isPrimaryKey:name==='orderId'})),views:{default:{autoLoad:false}},
+  }}})
+  const view=ds.getView('Order')!
+  view.bindQueryExecutor({executeQuery:async owner=>DataViewLocalQuery.readonlyResult({
+    view:owner,primaryKey:'orderId',params:{},fields:new Set(fields),rows:[row,{...row,orderId:'O2'}],serverTotal:2,guard:()=>undefined,
+  })})
+  return {ds,view}
+}
