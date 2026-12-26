@@ -111,3 +111,15 @@ it('requires an original application and relation pair without choosing a defaul
     expect(view.dataTable?.viewList).toHaveLength(1)
   } finally {source.destroy()}
 })
+
+it.each(['table','outputs'])('rejects revocation while reading fields for %s',async mode=>{
+  const {source,records,verify,outputs}=catalog()
+  const fields=records['Base_TblField']!
+  Object.defineProperty(records,'Base_TblField',{get(){
+    records['Base_AppAndSource_Relation']=[]
+    return fields
+  }})
+  try {
+    await expect(mode==='table'?verify():outputs()).rejects.toThrow('原键')
+  }finally{source.destroy()}
+})

@@ -2,7 +2,7 @@ import {mocks} from './runtime-scenario-loader.fixture'
 import {it, expect, vi} from 'vitest'
 import {buildRuntimeDataSetPlan} from '@spark-appworks/spark-data'
 import {sha256 as hash} from '@spark-appworks/spark-utils'
-import {assembleLowcodeRuntimeDataSetPlan, loadLowcodeRuntimeScenario} from '@/platform-adapters/data-space/runtime'
+import {assembleLowcodeRuntimeDataSetPlan, loadLowcodeRuntimeScenario, readLowcodeExecutionProject} from '@/platform-adapters/data-space/runtime'
 
 const scope = (token: string, appId: string) => ({ token, headers: { 'X-AppId': appId } })
 
@@ -35,4 +35,20 @@ it.each([undefined, 1, 3, '2', null])('checks the binding revision before using 
     expect(mocks.readSpaceDefinition).not.toHaveBeenCalled()
     expect(mocks.readModelBatch).not.toHaveBeenCalled()
   }
+})
+
+it('reads the current application header and rejects a later token or application change', () => {
+  mocks.readRequestScope.mockReturnValue(scope('t1', 'APP'))
+  const execution = readLowcodeExecutionProject()
+  expect(execution.projectId).toBe('APP')
+  execution.assertCurrent()
+  mocks.readRequestScope.mockReturnValue(scope('t2', 'APP'))
+  expect(() => execution.assertCurrent()).toThrow('SPARK_EXECUTION_SCOPE_STALE: 场景请求所属应用已失效')
+  mocks.readRequestScope.mockReturnValue(scope('t1', 'OTHER'))
+  expect(() => execution.assertCurrent()).toThrow('SPARK_EXECUTION_SCOPE_STALE: 场景请求所属应用已失效')
+})
+
+it('rejects a missing application header before a design page can load a blueprint', () => {
+  mocks.readRequestScope.mockReturnValue({token: 't1', headers: {}})
+  expect(() => readLowcodeExecutionProject()).toThrow('SPARK_EXECUTION_SCOPE_REQUIRED: 缺少当前应用身份')
 })

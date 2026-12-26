@@ -4,6 +4,7 @@
  * 边界：实例和明细无跨表快照，前后状态变化拒绝旧明细。不查原始业务输入，不运行或重试流程。
  * AI用途：核已运行的步骤及终态，不能从定义版本推断历史运行版本。
  */
+import {sha256} from '@spark-appworks/spark-utils'
 import {readWorkflowInstance} from '@spark-appworks/spark-process'
 import {DataViewSelectionValue,type DataView} from '@spark-appworks/spark-data'
 import {captureRegisteredSource,readRegisteredRecords,loadRegisteredCatalog} from '../../../data-space/registered-table'
@@ -35,14 +36,24 @@ export function captureWorkflowInstanceQuery(view: DataView, current: () => void
       equals:{rowid:instanceId,workflow_id:definitionId},single:true,
     },rows => rows[0]?.['status'])
     const status = await readState()
-    const summary = await readRegisteredRecords(lookup,{
-      sourceName:'Base_Workflow_NodeInstance',fields:['rowid','workflow_instance_id','node_id','status'],
+    const checkNodes = captureRegisteredSource()
+    const readSteps = () => readRegisteredRecords(lookup,{
+      sourceName:'Base_Workflow_NodeInstance',checkRegistration:checkNodes,fields:['rowid','workflow_instance_id','node_id','status'],
       optionalFields:['retry_count','error_message','output_params'],
       equals:{workflow_instance_id:instanceId},single:false,
-    },rows=>readWorkflowInstance({rowid:instanceId,workflow_id:definitionId,status},rows,{instanceId,definitionId}))
+    },rows=>{
+      const summary = readWorkflowInstance({rowid:instanceId,workflow_id:definitionId,status},rows,{instanceId,definitionId})
+      // 运行中可独立写入节点。只带出摘要，不按返回顺序配对，也不持有业务输出。
+      const digest = sha256(JSON.stringify(rows.map(step=>JSON.stringify(step)).sort()))
+      return digest.then(value=>({value,summary}))
+    })
+    const first = await readSteps()
+    assertCurrent()
+    const last = await readSteps()
+    if (first.value !== last.value) throw Error('步骤执行记录已变化，请重查原实例')
     if (await readState() !== status) throw Error('运行状态已变化，请重查原实例')
     assertCurrent()
-    return summary
+    return last.summary
   }
 }
 

@@ -31,32 +31,60 @@ export function readStepHandover(graph: unknown, original: Readonly<Record<strin
     || ['LastStepID','ReceiveUserId','ReceiveNodeModelId','SendNodeModelId'].some(field => row[field] !== key(original[field]))) {
     throw Error('前后步骤、接收人或节点与原查询不符')
   }
-  const sources = new Set<string>()
-  let primary: 'FLOW' | 'ROLLBACK' | undefined
-  let rollbackTarget: string | undefined
+  const targets = new Map<string,string>()
+  const incoming = new Map<string,Map<string,string>>()
   for (const edge of graph['edges']) {
-    if (!isRecord(edge) || !nodes.has(key(edge['from'])) || !nodes.has(key(edge['to'])) || edge['from'] === edge['to']) throw Error('历史连线缺少有效端点')
-    const from = key(edge['from']), type = edge['type']
+    if (!isRecord(edge)) throw Error('历史连线无效')
+    const from = key(edge['from']), to = key(edge['to']), type = key(edge['type'])
+    if (!nodes.has(from) || !nodes.has(to) || from===to) throw Error('历史连线缺少有效端点')
     if (type === 'ROLLBACK_TARGET') {
-      if (from === target) {
-        if (rollbackTarget) throw Error('退回目标不唯一')
-        rollbackTarget = key(nodes.get(key(edge['to']))?.['stepId'])
+      if (targets.has(from)) throw Error('退回目标不唯一')
+      targets.set(from,to)
+      continue
+    }
+    const sources = incoming.get(to) ?? new Map<string,string>()
+    if (sources.has(from)) throw Error('交接来源重复')
+    sources.set(from,type)
+    incoming.set(to,sources)
+  }
+  const sources = incoming.get(target)
+  if (!sources) throw Error('缺少原交接主连线')
+  let primary: string | undefined
+  let resumed: string | undefined
+  for (const [from,type] of sources) {
+    if (type==='MERGE') {
+      if (from===source || targets.has(from) || nodes.get(from)?.['ReceiveNodeModelId'] !== original['SendNodeModelId']) {
+        throw Error('汇合来源与原交接不符')
       }
       continue
     }
-    if (edge['to'] !== target) continue
-    if (sources.has(from)) throw Error('交接来源重复')
-    sources.add(from)
-    if (from === source && (type === 'FLOW' || type === 'ROLLBACK')) primary = type
-    else if (type !== 'MERGE' || from === source || nodes.get(from)?.['ReceiveNodeModelId'] !== original['SendNodeModelId']) {
-      throw Error('汇合来源与原交接不符')
+    if (primary || (type!=='FLOW' && type!=='ROLLBACK')) throw Error('交接主连线冲突')
+    primary = type
+    // 服务将恢复节点折叠到退回步骤。原行 LastStepID 仍指向恢复目标，不能改成图上的起点。
+    if (from !== source) {
+      const checked = new Set([target])
+      let current = from, expected = source
+      while (current !== expected) {
+        const parentEdges = incoming.get(current)
+        const rollback = parentEdges?.entries().next().value
+        if (checked.has(current) || targets.get(current)!==expected || parentEdges?.size!==1 || rollback?.[1]!=='ROLLBACK') {
+          throw Error('缺少唯一退回步骤或恢复目标与原交接不符')
+        }
+        checked.add(current)
+        expected = `step:${key(nodes.get(current)?.['LastStepID'])}`
+        current = rollback[0]
+      }
+      if (checked.has(current)) throw Error('退回恢复连线形成循环')
+      resumed = key(nodes.get(from)?.['stepId'])
     }
   }
   if (!primary) throw Error('缺少原交接主连线')
+  const rollbackTarget = targets.get(target)
   if (primary === 'ROLLBACK') {
     if (!rollbackTarget || sources.size !== 1) throw Error('退回缺少明确目标或混入汇合')
-    return {step, previous, relation:`退回，目标步骤 ${rollbackTarget}`}
+    return {step,previous,relation:`${resumed?'退回恢复后再次':''}退回，目标步骤 ${key(nodes.get(rollbackTarget)?.['stepId'])}`}
   }
   if (rollbackTarget) throw Error('普通交接不能指向退回目标')
-  return {step, previous, relation:sources.size > 1 ? `汇合，共 ${sources.size} 个来源步骤` : '普通转交'}
+  const relation = sources.size > 1 ? `汇合，共 ${sources.size} 个来源步骤` : '普通转交'
+  return {step, previous, relation:resumed ? `退回恢复后${sources.size>1?relation:'转交'}，退回步骤 ${resumed}` : relation}
 }

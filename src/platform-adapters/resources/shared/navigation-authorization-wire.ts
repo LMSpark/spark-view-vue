@@ -109,6 +109,15 @@ function identity(value: unknown, field: string): string {
   return value.trim()
 }
 
+/** 同一授权响应的两种字段拼写只能表达一个目标，不能按非空顺序覆盖冲突。 */
+function menuValue(raw: Record<string, unknown>, first: string, second: string): string {
+  const values = [raw[first], raw[second]].filter(value => value !== null && value !== undefined)
+  if (values.some(value => typeof value !== 'string')) throw new LowcodeApiError(0, `导航授权项 ${first} 类型错误`)
+  const normalized = values.map(value => text(value))
+  if (new Set(normalized).size > 1) throw new LowcodeApiError(0, `导航授权项 ${first} 与 ${second} 冲突`)
+  return normalized[0] ?? ''
+}
+
 function authorizationItem(value: unknown, projectId: string, enclosingId?: string): LowcodeNavigationAuthorizationItem {
   const raw = record(value, '运行导航授权项')
   const id = identity(raw['id'], 'id')
@@ -122,7 +131,7 @@ function authorizationItem(value: unknown, projectId: string, enclosingId?: stri
   const status = raw['status']
   if (status !== undefined && status !== null && typeof status !== 'string') throw new LowcodeApiError(0, '运行导航授权项状态必须为文本')
   const deliveryStatus = status?.trim()
-  const normalizedTarget = target(raw['NavigationUrl'] ?? raw['url'])
+  const normalizedTarget = target(menuValue(raw, 'NavigationUrl', 'url'))
   const kind = targetKind(normalizedTarget)
   return {
     id,
@@ -131,7 +140,7 @@ function authorizationItem(value: unknown, projectId: string, enclosingId?: stri
     target: normalizedTarget,
     targetKind: kind,
     formKey: kind === 'cfg' || kind === 'route' || kind === 'vue'
-      ? text(raw['conId'] ?? raw['conid']) || null
+      ? menuValue(raw, 'conId', 'conid') || null
       : null,
     children: rows(raw['items'], '运行导航授权项 items').map(child => authorizationItem(child, projectId, id)),
   }
@@ -220,7 +229,7 @@ export function createNavigationAuthorizationReader(http: HttpClientBase) {
       try {
         authorization = await requestAjaxResult(http, {
           url: `/api/FormDesign/GetNavigationMenus/${projectPath}/${rootPath}`,
-          method: 'GET',
+          method: 'GET', cache: false,
         }, {errorType: LowcodeApiError, preserveHttpError: true})
       } catch (cause) {
         if ((cause instanceof LowcodeApiError && cause.code === 403) || (isRecord(cause) && cause['status'] === 403)) {

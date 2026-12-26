@@ -54,6 +54,14 @@ describe('complete formal model schema and view output', () => {
   })
   const plan=parseRuntimeDataSetPlanFile(text,'SCENE'),http=new NoRequest(),
    runtime=new DataSpaceRuntimeApi({http,readScope:()=>({token:'scope',headers:{}})})
+    for (const name of ['', ' ', '@reserved']) {
+      expect(() => new LowcodeDataSpaceAssembler(runtime,http).assembleRuntimePlan({
+        plan, space:{...space,name},models:[model],
+      })).toThrow()
+    }
+    expect(() => new LowcodeDataSpaceAssembler(runtime,http).assembleRuntimePlan({
+      plan:{...plan,source:{...plan.source,dataSetId:'OTHER'}},space,models:[model],
+    })).toThrow('RUNTIME_DATA_SET_PLAN_SPACE')
   for (const {reason, models} of conflicts) {
    expect(() => new LowcodeDataSpaceAssembler(runtime, http).assembleRuntimePlan({plan, space, models}), reason)
     .toThrow('RUNTIME_DATA_SET_PLAN_MODEL')

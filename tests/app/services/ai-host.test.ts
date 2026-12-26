@@ -205,12 +205,25 @@ describe('ai-turn-bridge', () => {
     expect(typeof callbacks.appendMessages).toBe('function')
   })
 
+  it('never reopens a dispatched local turn after the initial acknowledgement was lost', async () => {
+    const first = lease(1)
+    bridge.wait.mockResolvedValue(first.value)
+    bridge.start.mockRejectedValueOnce(new Error('ack lost'))
+    const callbacks = createAiAgentTurnCallbacks()
+    await expect(callbacks.executeTurn(input())).rejects.toThrow(/ack lost/)
+    await expect(callbacks.executeTurn(input())).rejects.toThrow(/首轮.*未确认/)
+    expect(bridge.start).toHaveBeenCalledOnce()
+    expect(bridge.listeners.every(listener => !listener.active)).toBe(true)
+  })
+
   it('waits for the captured connection handshake before starting a turn', async () => {
     let connect!: (value: TestLease) => void
     bridge.wait.mockReturnValueOnce(new Promise<TestLease>(resolve => { connect = resolve }))
     const callbacks = createAiAgentTurnCallbacks()
     const pending = callbacks.executeTurn(input())
 
+    await expect(callbacks.executeTurn(input())).rejects.toThrow(/首轮.*等待/)
+    expect(bridge.wait).toHaveBeenCalledOnce()
     expect(bridge.start).not.toHaveBeenCalled()
     const current = lease(1)
     connect(current.value)

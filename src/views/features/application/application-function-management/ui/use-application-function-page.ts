@@ -1,3 +1,9 @@
+/**
+ * @module app:views/features/application/application-function-management/ui/use-application-function-page
+ * 职责：按当前应用和页面实例组织蓝图树、节点编辑、导航与桌面配置，协调正式保存和原键回读。
+ * 边界：由原查询决定可编辑范围。节点或实例变化后旧回调失效，结果未确认时只核原提交。
+ * AI用途：定位蓝图页保存前的字典复核和回读交接，保持字典原生值与显示文本分离。
+ */
 import type { DataViewKey } from '@spark-appworks/spark-data'
 /**
  * @module app:views/features/application/application-function-management/ui/use-application-function-page
@@ -38,7 +44,7 @@ import { useApplicationFunctionAi } from './use-application-function-ai'
 import { useApplicationFunctionDataSpace } from './use-application-function-data-space'
 import { useApplicationFunctionDimensionSource } from './use-application-function-dimension-source'
 import { useApplicationFunctionPrototype } from './use-application-function-prototype'
-import { useBlueprintNavigation } from './blueprint-navigation/use-blueprint-navigation'
+import { useBlueprintNavigation, verifyBlueprintChoices } from './blueprint-navigation/use-blueprint-navigation'
 import { useBlueprintDesktop } from './blueprint-navigation/use-blueprint-desktop'
 import { useBlueprintNavHost } from './blueprint-navigation/use-blueprint-nav-host'
 import { BLUEPRINT_VERIFY_FIELDS, verifyBlueprintNodeTree, type BlueprintNodeVerifyResult } from './blueprint-navigation/blueprint-node-verify'
@@ -795,6 +801,17 @@ export function useApplicationFunctionPage() {
       const row = context.owner.row
       const rowId = row && context.owner.view.getPkKey(row)
       const patch = rowId === undefined ? undefined : context.owner.view.getEditingPatch(rowId)
+      if (rowId !== undefined && patch && !context.owner.view.hasUnconfirmedSave) {
+        const check = verifyBlueprintChoices(context,()=>context.owner.view.getEditingPatch(rowId),{
+          desktop:false,assertCurrent() {
+            if (!isLive(context,String(rowId)) || context.owner.row !== row) throw Error('原蓝图节点已失效')
+            const current = context.owner.view.getEditingPatch(rowId)
+            if (!current || Object.keys(current).length !== Object.keys(patch).length ||
+              Object.entries(patch).some(([field,value])=>!Object.is(current[field],value))) throw Error('原导航草稿已变化')
+          },
+        })
+        if (check) (await check)()
+      }
       const changedTarget = patch?.['NavigationUrl']
       const menuChanged = changedTarget !== undefined || patch?.['conid'] !== undefined || patch?.['prowid'] !== undefined
         || patch?.['IsShowAtNav'] !== undefined || patch?.['FunOrderValue'] !== undefined

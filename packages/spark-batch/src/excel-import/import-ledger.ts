@@ -39,7 +39,9 @@ export function describeExcelImport(file: LogRow, tables: readonly LogRow[]) {
   const outcome = status === 'voided' ? '整文件已作废' : '原导入已登记，可能有部分作废'
   const lines = details.map(item => `${item.db}.${item.table} ${item.written} 行`)
   const text = `批次 ${id}（${name}）${outcome}。本人可见的原写入量不代表当前存量。\n${lines.join('\n') || '无可见分表记录'}`
-  return Object.freeze({id,status,details:Object.freeze(details),text,
+  // 结果视图只投影可核的原写入记录，不按行数虚构逐行成功。
+  const records = details.map(item=>Object.freeze({...item,logId:id,status,rowOutcome:'unknown' as const,replayAllowed:false as const}))
+  return Object.freeze({id,status,details:Object.freeze(details),records:Object.freeze(records),text,
     visibility:details.length ? 'visible' as const : 'not-visible' as const,
     rowOutcome:'unknown' as const, replayAllowed:false as const})
 

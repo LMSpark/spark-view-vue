@@ -11,6 +11,7 @@ import {toErrorMessage} from '@spark-appworks/spark-utils'
 import type {BlueprintTreeContext} from '../use-application-function-page'
 import {readBlueprintCurrentText} from '../application-function-page-contract'
 import {BlueprintNodeSave, createBlueprintNodeScope} from './blueprint-node-save'
+import {verifyBlueprintChoices} from './use-blueprint-navigation'
 
 const DESKTOP_TABLE = 'Base_Desktop_System'
 const DESKTOP_VIEW = 'byNode'
@@ -161,6 +162,12 @@ export function useBlueprintDesktop(input: BlueprintDesktopInput) {
   async function saveCreate(): Promise<void> {
     await run(async (target, assertCurrent) => {
       const id = nodeId.value
+      if (!recordSave.pending && !target.hasUnconfirmedSave) {
+        const context = input.context()
+        if (!context) throw Error('原桌面节点已失效')
+        const check = verifyBlueprintChoices(context,()=>target.getEditingRow(id) ?? target.currentRow ?? undefined,{desktop:true,assertCurrent})
+        if (check) (await check)()
+      }
       await recordSave.commit({view:target,id,operation:'create',nodeId:id,scope:'desktop',assertCurrent})
       assertCurrent()
       dialogOpen.value = false

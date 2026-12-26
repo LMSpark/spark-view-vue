@@ -290,17 +290,19 @@ export class PhysicalSource {
 
   /** 按原对象重查采用的输出。文本和值可用同一列，不要求其他列保持原样。 */
   static async verifyOutputs(input: OutputPath, outputs: readonly SourceColumn[], title: string): Promise<void> {
-    if (input.origin) {
-      await verifyOrigin(input.source, {...input.origin, databaseId:input.databaseId, databaseName:input.databaseName}, input.check)
-    } else {
-      if (!input.storedOrigins) throw Error('物理来源数据库关系缺失')
-      await this.verifyStoredDatabase(input.source, {...input, storedOrigins:input.storedOrigins}, input.check)
+    const {origin,storedOrigins,source,databaseId,databaseName,check} = input
+    const verifyRelation = async () => {
+      if (origin) return verifyOrigin(source, {...origin, databaseId, databaseName}, check)
+      if (!storedOrigins) throw Error('物理来源数据库关系缺失')
+      await this.verifyStoredDatabase(source, {databaseId,databaseName,storedOrigins}, check)
     }
+    await verifyRelation()
     const current = await this.verifyPath(input)
     if ((current || input.name) !== title || !outputs.length) throw Error('物理来源对象标题或输出已变化')
     await inspect({view: model(input.source, 'Base_TblField', input.fieldViewId), check: input.check,
       filter: {field: 'tblid', operator: 'eq', value: input.id}, fields: ['rowid', 'tblid', 'enname', 'cnname']},
     view => matchColumns(columns(view, input.id), outputs))
+    await verifyRelation()
   }
 
   /** 按确认时的应用、原关系和原表重读完整字段。原选择器不变，顺序不充当字段身份。 */
@@ -321,5 +323,7 @@ export class PhysicalSource {
         throw Error('物理来源字段范围或类型已变化，请重新选择')
       }
     })
+    // 读取整表字段期间原关系可能已撤销，交回选择结果前按原键再查。
+    await verifyOrigin(source, target, check)
   }
 }

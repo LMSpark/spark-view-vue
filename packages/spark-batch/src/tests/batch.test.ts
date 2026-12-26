@@ -28,6 +28,8 @@ it('does not bind an invalid file result and accepts progress in any file order 
   const original={input,hasArchive:false}
   const partial={requestId:'REQ',inspectJobId:'JOB',status:'RUNNING',files:[{fileId:'G'}]}
   expect(()=>evidence.checkResult({...partial,inspectJobId:'BAD',status:'COMPLETED'},original)).toThrow()
+    expect(()=>evidence.checkResult({...partial,inspectJobId:'BAD',finished:0},original)).toThrow(/进度/)
+    expect(()=>evidence.checkResult({...partial,inspectJobId:'BAD',files:[null]})).toThrow(/明细/)
   expect(evidence.checkResult(partial,original)).toContain('剩余 1 项')
   const result={...partial,status:'COMPLETED',files:[{fileId:'G'},{fileId:'F'}]}
   expect(()=>evidence.checkResult({...result,inspectJobId:'OTHER'},original)).toThrow()
@@ -117,8 +119,13 @@ it('checks mixed archive members, separates failed execution and rule verdicts, 
   for (const change of [{sourceFileId:'other'},{sourceFileId:'PDF'},{fileId:'PDF'},{fileId:'entry2'},{entryName:''}]) {
     expect(() => tasks.checkResult({...row,files:[{...entry,...change},normal,other]},original)).toThrow()
   }
-  expect(tasks.checkResult({...row,files:[{fileId:'unknown'},normal,other]},original)).toContain('缺少原文件键')
-  expect(tasks.checkResult({...row,status:'RUNNING',files:[entry],finished:1},original)).toContain('尚无明细 2 项')
+    expect(tasks.checkResult({...row,files:[normal,other,entry]},original)).toContain('第 3 页')
+    for(const changed of [{fileId:'entry3'},{conclusion:'PASS'},{rules:[{ruleId:'price',status:'FAIL',evidence:{page:4}}]}]){
+      expect(()=>tasks.checkResult({...row,files:[{...entry,...changed},normal,other]},original)).toThrow('已完成任务')
+    }
+    expect(()=>tasks.checkResult({...row,status:'RUNNING'},original)).toThrow('已完成任务')
+  expect(new PdfInspectionTaskEvidence().checkResult({...row,files:[{fileId:'unknown'},normal,other]},original)).toContain('缺少原文件键')
+  expect(new PdfInspectionTaskEvidence().checkResult({...row,status:'RUNNING',files:[entry],finished:1},original)).toContain('尚无明细 2 项')
   expect(tasks.checkResult(row)).toContain('本次未保留')
 })
 
@@ -148,6 +155,8 @@ it('reads only original per-table counts and distinguishes a whole-file void fro
   const result=describeExcelImport(logRow,[detail,{...detail,rowid:'D2',db_name:'other',row_count:0}])
   expect(result).toMatchObject({visibility:'visible',rowOutcome:'unknown',replayAllowed:false,
     details:[{key:'D1',written:12},{key:'D2',written:0}]})
+    expect(result.records).toEqual(result.details.map(detail=>({...detail,logId:'LOG',status:'success',rowOutcome:'unknown',replayAllowed:false})))
+    expect(Object.isFrozen(result.records)).toBe(true)
   expect(result.text).toContain('批次 LOG')
   expect(result.text).toContain('db.orders 12 行')
   expect(result.text).toContain('other.orders 0 行')

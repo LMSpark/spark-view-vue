@@ -99,7 +99,14 @@ function capture(source:PublishedPageCommandSource, fixed:Record<string,unknown>
     checks.push(()=>{original();if(row[field] !== value)throw Error('业务输入已变化')})
     return value
   }
-  return {projectId:source.projectId, rowId, business, options, read, ...permission}
+  return {projectId:source.projectId, rowId, business, options, read, check:permission.check,
+    async verify() {
+      permission.check()
+      await source.verifyEntry()
+      permission.check()
+      await permission.verify()
+    },
+  }
 }
 
 /** 每个已发布页面实例独占一份派发记录。重开时不自动重发，验件仍需独立获准。 */
@@ -133,8 +140,9 @@ export function createBusinessFileHost(source:PublishedPageCommandSource, intera
           call.read('logField')
           await call.verify()
           const result = await inspectBusinessImport({view:call.business,logField,assertCurrent:call.check})
-          call.check()
-          return result
+        await call.verify()
+        call.check()
+        return {...result,message:result.text}
         }
         if (name === 'business.importExcel') {
           const {importBusinessWorkbook} = await import('../semi-structured/excel-import/business-import')

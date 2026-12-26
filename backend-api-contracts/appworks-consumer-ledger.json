@@ -1666,7 +1666,7 @@
     {
       "expression": "/api/File/report/export",
       "sourceFile": "src/platform-adapters/resources/integration/report/output-command.ts",
-      "sourceLine": 96,
+      "sourceLine": 102,
       "scope": "app-composition",
       "method": "POST",
       "pathCandidateCount": 1,
@@ -1711,7 +1711,7 @@
     {
       "expression": "/api/FormDesign/GetNavigationMenus/{dynamic}/{dynamic}",
       "sourceFile": "src/platform-adapters/resources/shared/navigation-authorization-wire.ts",
-      "sourceLine": 222,
+      "sourceLine": 231,
       "scope": "app-composition",
       "method": "GET",
       "pathCandidateCount": 1,

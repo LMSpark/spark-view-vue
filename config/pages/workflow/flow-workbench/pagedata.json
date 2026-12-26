@@ -134,7 +134,7 @@
           },
           "queryConfig": {
             "allPages": true,
-            "fields": ["rowid", "WFOBJID", "WFMID", "FlowID", "LastStepID", "SendUserId", "SendNodeModelId", "ReceiveNodeModelId", "STEPTYPE", "StepState"]
+            "fields": ["rowid", "WFOBJID", "WFMID", "FlowID", "LastStepID", "SendUserId", "SendNodeModelId", "ReceiveNodeModelId", "ReceiveUserId", "STEPTYPE", "StepState"]
           }
         },
         "workbenchProcessed": {

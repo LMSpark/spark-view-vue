@@ -69,29 +69,36 @@ export function createAiAgentTurnCallbacks(options: AiAgentTurnBridgeOptions = {
   const toolBindings = new Map<string, LowcodeToolBinding>()
   // 仅保留本回调内的身份摘要。回执丢失时即使再次请求续接，也不能把它变成新一轮。
   const unresolved = new Map<string, string>()
+  // 在首个异步等待前占用原轮。仅连接阶段未派发才能释放，续接不能再作为新请求。
+  const started = new Map<string, string>()
   const continuations = new Map<string, LowcodeTurnCollector>()
 
   return {
     prepareSession: () => Promise.resolve(),
     executeTurn: async (input) => {
+      const localKey = agentToolBindingKey(input, input.turn.turnId)
       if (input.continuationOf !== undefined) {
         const key = agentToolBindingKey(input, input.continuationOf)
         if (unresolved.has(key)) throw new Error(unresolved.get(key))
         const continuation = continuations.get(key)
         if (!continuation) throw new Error('lowcode Agent 续接缺少原轮次回传，禁止重新派发')
+        if (started.has(localKey)) throw new Error('续接轮次已使用，禁止重复派发')
         continuations.delete(key)
+        started.set(localKey, '已接续原轮次，禁止另开首轮')
         const outcome = await continuation.result
         retainToolBinding(toolBindings, input, outcome)
         return outcome.result
       }
 
-      const localKey = agentToolBindingKey(input, input.turn.turnId)
       if (unresolved.has(localKey)) throw new Error(unresolved.get(localKey))
+      if (started.has(localKey)) throw new Error(started.get(localKey))
       const agentId = input.scope.businessRegistrationId.trim()
       const message = readCurrentUserMessage(input)
       if (agentId === '') throw new Error('lowcode Agent 缺少业务注册 ID，无法解析后端 agentId')
       if (message === undefined) throw new Error('lowcode Agent turn 缺少当前用户消息')
 
+      started.set(localKey, '首轮正在等待连接，禁止重复派发')
+      let dispatched = false
       let collector: LowcodeTurnCollector | undefined
       try {
         const connection = await waitForAppSseConnectionLease()
@@ -100,13 +107,17 @@ export function createAiAgentTurnCallbacks(options: AiAgentTurnBridgeOptions = {
         connection.assertCurrent()
         // lowcode /api/ai/turns 每次创建一段新的持久会话；不复用 spark-ai
         // 的本地业务 sessionId，避免覆盖或重复创建已有后端会话。
+        dispatched = true
+        started.set(localKey, '首轮派发结果未确认，禁止重发')
         const ack = await lowcodeRealtime.startAgentTurn({ agentId, message })
+        started.set(localKey, `首轮已受理，禁止重发 · 服务会话 ${ack.sessionId} · 受理轮次 ${ack.turnId}`)
         options.onAccepted?.({sessionId:ack.sessionId,turnId:ack.turnId,localTurnId:input.turn.turnId})
         collector.bind(ack)
         const outcome = await collector.result
         retainToolBinding(toolBindings, input, outcome)
         return outcome.result
       } catch (error) {
+        if (!dispatched) started.delete(localKey)
         collector?.close()
         throw error
       }

@@ -206,6 +206,8 @@ export type PublishedPageCommandSource = Readonly<{
   scenarioId: string
   /** 核发布证明与当前代次，返回本次核过摘要的规则。 */
   readRule(): string
+  /** 对已打开页面重新查验原入口。当前菜单、功能标签和页面指针分别核验。 */
+  verifyEntry(): Promise<void>
 }>
 
 /** 实例池依赖：页面渲染组件、工具文件读取、场景装配、当前导航树与路由刷新。 */
@@ -612,6 +614,23 @@ export class PageRuntimePool {
       return check.result
     }
 
+    const verifyEntry = async (required:boolean) => {
+      const recheck = receipt?.recheck
+      const generation = runtime.generation
+      assertSourceCurrent()
+      if (!recheck) {
+        if (required) throw new Error('PAGE_NAVIGATION_RECEIPT_REQUIRED: 缺少原页面入口复核')
+        return
+      }
+      const rejection = await recheck()
+      assertGenerationCurrent(generation)
+      assertSourceCurrent()
+      if (rejection) {
+        if (rejection.unavailableForLanding) unavailableGeneration = generation
+        throw new PageNavigationReceiptError(rejection)
+      }
+    }
+
     const runtime: PageRuntime = markRaw(new PageRuntime({
       tool: page, scenarioIds: call.ids, ...(call.main === undefined ? {} : { mainScenarioId: call.main }),
       ...(scenarioInputs === undefined ? {} : { scenarioInputs }),
@@ -619,15 +638,7 @@ export class PageRuntimePool {
       ...(nodeInputs === undefined ? {} : {nodeInputs}),
       ...(published ? {verifyLoad: async () => {
         const original = publication
-        const recheck = receipt?.recheck
-        const generation = runtime.generation
-        assertSourceCurrent()
-        if (recheck) {
-          const rejection = await recheck()
-          assertGenerationCurrent(generation)
-          assertSourceCurrent()
-          if (rejection) throw new PageNavigationReceiptError(rejection)
-        }
+        await verifyEntry(false)
         if (original) this.observeManifest(projectId, pageId, original)
       }} : {}),
       ...(published ? {resolveSource: async (): Promise<PageRuntimeSource> => {
@@ -816,6 +827,7 @@ export class PageRuntimePool {
           && typeof nodeId === 'string' && nodeId.trim() && typeof scenarioId === 'string' && scenarioId === call.main
           ? this.options.createPublishedHost?.({
             runtime, projectId, nodeId, scenarioId,
+            verifyEntry:()=>verifyEntry(true),
             readRule() {
               assertSourceCurrent()
               if (!runtime.isLoaded || runtime.source.mode !== 'published' || !publication

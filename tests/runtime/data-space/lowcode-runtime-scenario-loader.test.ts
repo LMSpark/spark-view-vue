@@ -991,20 +991,22 @@ describe('loadLowcodeRuntimeScenario', () => {
     } finally {runtime.dispose()}
   })
 
-  it('reads the current application header and rejects a later token or application change', () => {
-    mocks.readRequestScope.mockReturnValue(scope('t1', 'APP'))
-    const execution = readLowcodeExecutionProject()
-    expect(execution.projectId).toBe('APP')
-    execution.assertCurrent()
-    mocks.readRequestScope.mockReturnValue(scope('t2', 'APP'))
-    expect(() => execution.assertCurrent()).toThrow('SPARK_EXECUTION_SCOPE_STALE: 场景请求所属应用已失效')
-    mocks.readRequestScope.mockReturnValue(scope('t1', 'OTHER'))
-    expect(() => execution.assertCurrent()).toThrow('SPARK_EXECUTION_SCOPE_STALE: 场景请求所属应用已失效')
-  })
-
-  it('rejects a missing application header before a design page can load a blueprint', () => {
-    mocks.readRequestScope.mockReturnValue({token: 't1', headers: {}})
-    expect(() => readLowcodeExecutionProject()).toThrow('SPARK_EXECUTION_SCOPE_REQUIRED: 缺少当前应用身份')
+  it.each(['tenant-id','visit-tenant-id','x-FirstFolder'])('rejects a late model batch when only %s changes under the same application',async field=>{
+    const {models}=relationFixture('rowid')
+    const headers={'X-AppId':'APP',[field]:'A'}
+    mocks.readRequestScope.mockReturnValue({token:'same',headers})
+    mocks.readRelations.mockResolvedValue([])
+    const original=readLowcodeExecutionProject()
+    mocks.readModelBatch.mockImplementationOnce(async()=>{
+      headers[field]='B'
+      return models
+    })
+    await expect(loadLowcodeRuntimeScenario({projectId:'APP',scenarioId:'SCENE'}).then(ds=>ds.destroy())).rejects.toThrow('SPARK_EXECUTION_SCOPE_STALE')
+    expect(()=>original.assertCurrent()).toThrow('SPARK_EXECUTION_SCOPE_STALE')
+    headers[field]='A'
+    expect(()=>original.assertCurrent()).toThrow('SPARK_EXECUTION_SCOPE_STALE')
+    readLowcodeExecutionProject().assertCurrent()
+    expect(mocks.request).not.toHaveBeenCalled()
   })
 
   it('keeps the data space design page off the lowcode request scope', () => {

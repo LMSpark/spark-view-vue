@@ -341,7 +341,8 @@ export class LowcodeDataSpaceAssembler {
    configureViews?: (dataSet: DataSet) => void
  }> & Pick<LowcodeDataSpaceAssemblerInput, 'fileExecutors' | 'commandBindings'>): LowcodeDataSpaceAssembly {
    const plan = input.plan
-   if (input.space.dataSpaceId !== plan.scenarioId || input.space.name !== plan.name && !plan.name.trim()) {
+   if (input.space.dataSpaceId !== plan.scenarioId || plan.source.dataSetId !== plan.scenarioId
+      || typeof input.space.name !== 'string' || !input.space.name.trim() || !plan.name.trim()) {
      throw new Error('RUNTIME_DATA_SET_PLAN_SPACE: 正式数据空间身份不匹配')
    }
    const modelsById = new Map<string, FormalModel>()
@@ -386,7 +387,8 @@ export class LowcodeDataSpaceAssembler {
      },
      resolveFieldPrimaryKey: ({modelId, fieldId}) => primaryKeys.get(modelId)?.get(fieldId),
    })
-   const dataSet = DataSet.fromJson(compiled.metadata)
+   // 名称是展示值。空间更名后使用当前正式名称，不借旧快照替代缺失的正式信息。
+    const dataSet = DataSet.fromJson({...compiled.metadata, dataSetName:input.space.name})
    try {
      dataSet.setSharedHttpClient(this.http)
      const fileExecutors = captureRegistrations(input.fileExecutors)

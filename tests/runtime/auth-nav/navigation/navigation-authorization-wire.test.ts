@@ -75,6 +75,9 @@ describe('navigation authorization wire', () => {
 
   it.each([
     {TopMenus: [{id: 'PAGE', SysId: 'OTHER', pid: 'ROOT'}]},
+    {LeftMenus: [{id: 'PAGE', NavigationUrl: 'cfg:one', url:'cfg:other'}]},
+    {LeftMenus: [{id: 'PAGE', NavigationUrl: 'cfg:one', conId:'A',conid:'B'}]},
+    {LeftMenus: [{id: 'PAGE', NavigationUrl: 'cfg:one', conId:['A']}]},
     {TopMenus: [{id: 'PAGE', SysId: ['PROJECT']}]},
     {TopMenus: [{id: 'PAGE', SysId: ' '}]},
     {TopMenus: [{id: ['PAGE'], SysId: 'PROJECT'}]},
@@ -111,6 +114,7 @@ describe('navigation authorization wire', () => {
     expect(http.requestConfig).toMatchObject({
       method: 'GET',
       url: '/api/FormDesign/GetNavigationMenus/PROJECT-1/ROOT',
+      cache: false,
     })
     expect(evidence.items).toEqual([{
       id: 'MODULE',

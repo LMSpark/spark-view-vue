@@ -88,7 +88,7 @@ it.each(['missing', 'other'])('rejects a published route if its application proj
   } finally {pool.invalidatePageRuntimes()}
 })
 
-it('binds only a verified published rule to a generic host, invalidating stale and edited instances',async()=>{
+it.each([true,false])('binds only a verified published rule to a generic host, invalidating stale and edited instances (revoked %s)',async revoked=>{
   const rule='[{"type":"r-button","props":{"label":"原业务动作"}}]'
   const files=[{fileName:'rule.json',version:1,text:rule},{fileName:'script.js',version:1,text:''},{fileName:'style.css',version:1,text:''}] as const
   const fileProofs=await Promise.all(files.map(async({fileName,version,text})=>({fileName,version,sha256:await sha256(text)})))
@@ -99,9 +99,11 @@ it('binds only a verified published rule to a generic host, invalidating stale a
   const router=createRouter({history:createMemoryHistory(),routes:[{path:'/orders',component,meta:{type:'config-page',nodeId:'N',blueprintScenarioId:'S',tool}}]})
   await router.push('/orders')
   const sources:PublishedPageCommandSource[]=[]
+  let allowed=true
+  const recheck=vi.fn(async()=>allowed?undefined:{state:'BLUEPRINT_ONLY' as const,assertCurrent(){},unavailableForLanding:true as const})
   const pool=new PageRuntimePool({pageComponent:component,readPageFile:undefined,readCurrentRoute:()=>router.currentRoute.value,
     readNavTree:()=>({projectId:'APP',title:'App',childPlacement:'header',items:[{id:'N',title:'Order',path:'/orders',tool,blueprintScenarioId:'S'}]}),
-    refreshRoutes:async()=>undefined,resolvePageNavigationReceipt:async()=>({state:'READY',publication,files,assertCurrent(){}}),
+    refreshRoutes:async()=>undefined,resolvePageNavigationReceipt:async()=>({state:'READY',publication,files,recheck,assertCurrent(){}}),
     loadScenario:async()=>DataSet.fromJson({scenarioId:'S',tables:{}}),
     createPublishedHost:source=>{sources.push(source);return {runtime:source.runtime,assertCurrent(){},invoke:vi.fn()}},
   })
@@ -115,6 +117,15 @@ it('binds only a verified published rule to a generic host, invalidating stale a
     expect(source.readRule).toThrow()
     await source.runtime.load()
     expect(source.readRule()).toBe(rule)
+    await source.verifyEntry()
+    expect(recheck).toHaveBeenCalledTimes(2)
+    if (revoked) {
+      allowed=false
+      await expect(source.verifyEntry()).rejects.toThrow('BLUEPRINT_ONLY')
+      allowed=true
+      await expect(source.verifyEntry()).rejects.toThrow('STALE')
+      expect(recheck).toHaveBeenCalledTimes(3)
+    }
     expect(()=>source.runtime.tool.setFileText('rule.json','[]')).toThrow('PAGE_TOOL_FILE_VIEW_REQUIRED')
     source.runtime.tool.hydrateFileText('rule.json','[]')
     expect(source.readRule).toThrow()

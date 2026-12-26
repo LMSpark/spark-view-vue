@@ -325,9 +325,12 @@ describe('flow run page mount', () => {
         return {currentNodeId:`step:${stepId}`,relationsComplete:true,issues:[],nodes:[
           {nodeId:'step:STEP-0',nodeType:'STEP',rowid:'STEP-0',stepId:'STEP-0',WFOBJID:'WF-1',ReceiveNodeModelId:'N0'},
           {...original,nodeId:'step:STEP-1',nodeType:'STEP',stepId:'STEP-1',rowid:'STEP-1',WFOBJID:'WF-1'},
-          {nodeId:'step:STEP-2',nodeType:'STEP',rowid:'STEP-2',stepId:'STEP-2',WFOBJID:'WF-1',ReceiveNodeModelId:'N0'},
+          {nodeId:'step:STEP-2',nodeType:'STEP',rowid:'STEP-2',stepId:'STEP-2',WFOBJID:'WF-1',ReceiveNodeModelId:'N0',LastStepID:'STEP-3'},
+          {nodeId:'step:STEP-3',nodeType:'STEP',rowid:'STEP-3',stepId:'STEP-3',WFOBJID:'WF-1'},
         ],edges:[
-          {from:'step:STEP-0',to:'step:STEP-1',type:kind === 'ROLLBACK' ? kind : 'FLOW'},
+          {from:kind==='RESUMED'?'step:STEP-2':'step:STEP-0',to:'step:STEP-1',type:kind === 'ROLLBACK' ? kind : 'FLOW'},
+          ...(kind==='RESUMED'?[{from:'step:STEP-3',to:'step:STEP-2',type:'ROLLBACK'},
+            {from:'step:STEP-2',to:'step:STEP-0',type:'ROLLBACK_TARGET'}]:[]),
           ...(kind === 'MERGE' ? [{from:'step:STEP-2',to:'step:STEP-1',type:'MERGE'}] : []),
           ...(kind === 'ROLLBACK' ? [{from:'step:STEP-1',to:'step:STEP-2',type:'ROLLBACK_TARGET'}] : []),
         ]}
@@ -372,7 +375,7 @@ describe('flow run page mount', () => {
       await flushPromises()
       expect(fetchStepHistory).toHaveBeenCalledWith('STEP-1')
       expect(surface.text()).toContain(`${mode === 'mobile' ? '本人接收' : '本人发送'}，步骤 STEP-0 → STEP-1`)
-      for (const [type,label] of [['MERGE','汇合，共 2 个来源步骤'],['ROLLBACK','退回，目标步骤 STEP-2']] as const) {
+      for (const [type,label] of [['MERGE','汇合，共 2 个来源步骤'],['ROLLBACK','退回，目标步骤 STEP-2'],['RESUMED','退回恢复后转交，退回步骤 STEP-2']] as const) {
         kind = type
         await surface.findAll('button').find(button => button.text() === '核对交接')!.trigger('click')
         await flushPromises()
@@ -382,7 +385,7 @@ describe('flow run page mount', () => {
       changeUser = true
       await expect(queryStepHandover(workbench,'WF-1','STEP-1')).rejects.toThrow()
       await expect(queryStepHandover(workbench,'WF-1','STEP-1')).rejects.toThrow()
-      expect(fetchStepHistory).toHaveBeenCalledTimes(4)
+      expect(fetchStepHistory).toHaveBeenCalledTimes(5)
       expect(historyText).not.toContain('2026-11-19')
       expect(wrapper.findAll('button').some(button => button.text() === '核验原办理结果')).toBe(true)
     } finally {
@@ -441,13 +444,14 @@ describe('flow run page mount', () => {
     'step-refresh-options', 'step-refresh', 'mobile-step-refresh', 'mobile-back', 'mobile-force-back', 'mobile-to-creator'])('uses original parameter views through the %s outcome', async variant => {
     const mobile = variant.startsWith('mobile-')
     const outcome = mobile ? variant.slice('mobile-'.length) : variant
+    const selectPerson = outcome === 'directory' || outcome === 'handoff'
     requiredForm = outcome.startsWith('pre-save-') ? outcome : ''
     if (outcome === 'identity-conflict') formParams = 'rowid=BUS-9&busRowid=BUS-OTHER'
     const ds = DataSet.fromJson({scenarioId: FLOW_WORKBENCH_SCENARIO_ID, tables: outcome === 'append-input' ? {AppendCandidates: workbenchScenario.tables.AppendCandidates} : {}})
     const view = ensureDataSetResourceView({dataSet: ds, tableName: 'ApprovalOptions', resource: {resourceType: 'logical-view', resourceId: 'workflow:approval-options'}, columns: [{name: 'id', primary: true}, {name: 'payload', type: 'object'}]})
     ensureDataSetResourceView({dataSet: ds, tableName: 'ApprovalCandidates', resource: {resourceType: 'logical-view', resourceId: 'workflow:approval-candidates'}, columns: [{name: 'id', primary: true}, {name: 'name'}, {name: 'value'}, {name: 'nodeId'}]})
     const model = 'WFOBJ_FLOW_RELATIONLINE_STEP'
-    const steps = ensureDataSetResourceView({dataSet: ds, tableName: model, resource: {resourceType: 'service-query', resourceId: 'steps'}, columns: [{name: 'rowid', primary: true}, ...['WFOBJID', 'description', 'ReceiveUserName', 'STARTTIME', 'StepState', 'SendNodeModelId', 'ReceiveNodeModelId', 'LastStepID', 'SendUserId', 'STEPTYPE', 'FlowID', 'WFMID'].map(name => ({name}))]})
+    const steps = ensureDataSetResourceView({dataSet: ds, tableName: model, resource: {resourceType: 'service-query', resourceId: 'steps'}, columns: [{name: 'rowid', primary: true}, ...['WFOBJID', 'description', 'ReceiveUserId', 'ReceiveUserName', 'STARTTIME', 'StepState', 'SendNodeModelId', 'ReceiveNodeModelId', 'LastStepID', 'SendUserId', 'STEPTYPE', 'FlowID', 'WFMID'].map(name => ({name}))]})
     const {waiting, rows: waitingRows} = handlingFixture(ds, 'WF-1', 'FM-1')
     if (outcome === 'waiting-missing') waitingRows.splice(0)
     const processed = steps.dataTable?.addView('handlingProcessed')
@@ -457,7 +461,7 @@ describe('flow run page mount', () => {
     if (!filter.ok) throw Error('本人已办过滤声明无效')
     processed.configure({...definition, filterExpression:filter.value.toJSON()})
     const successor = {rowid:'S2', WFOBJID:'WF-1', FlowID:'FM-1', WFMID:'FM-1', SendUserId:'U1', LastStepID:'S1',
-      SendNodeModelId:'N2', ReceiveNodeModelId:'NEXT-1', STEPTYPE:'0', StepState:'1'}
+      ReceiveUserId:'U2', SendNodeModelId:'N2', ReceiveNodeModelId:'NEXT-1', STEPTYPE:'0', StepState:'1'}
     let mismatch = true
     const readProcessed = vi.fn(async () => {
       if (mismatch && outcome === 'handoff-self') return [{...successor, rowid:'S1'}]
@@ -473,7 +477,7 @@ describe('flow run page mount', () => {
         if (outcome === 'handoff-model') return [{...successor, WFMID:'OTHER'}]
         if (outcome === 'handoff-duplicate') return [successor, {...successor}]
       }
-      return [successor, {...successor, rowid:'S3'}]
+      return [successor, {...successor, rowid:'S3',ReceiveUserId:'U1'}]
     })
     bindDataSetReadonlyCommandQuery(processed, {resource:{resourceType:'service-query', resourceId:'steps'}, guard:() => {}, loadPage:async () => {
       const rows = await readProcessed()
@@ -519,9 +523,9 @@ describe('flow run page mount', () => {
     directory.queryConfig = {allPages: true, fields: ['rowid', 'UserName']}
     const readDirectory = vi.fn(async () => [{rowid: 'U1', UserName: '张三'}, {rowid: 'U2', UserName: '李四'}])
     bindDataSetReadonlyCommandQuery(directory, {resource: {resourceType: 'logical-view', resourceId: 'directory'}, guard: () => {}, loadRows: readDirectory})
-    if (outcome === 'directory') originalDirectoryView = directory
+    if (selectPerson) originalDirectoryView = directory
     const payload = {curNode: {rowid: outcome === 'wrong-current' ? 'OTHER' : 'N2', ...(outcome === 'to-creator' ? {AllowToCreator:true} : {}), TYPEID: '1', TITLE: '当前'}, nextNodes: [{rowid: 'NEXT-1', title: '正式后续节点', direction: 'forward'}],
-      execUser: outcome === 'directory' ? [{nodeId: 'NEXT-1', minNum: 1, maxNum: 1, allowChange: '1', userList: [{UserId: 'U1', UserName: '张三'}]}] : [],
+      execUser: selectPerson ? [{nodeId: 'NEXT-1', minNum: 1, maxNum: 1, allowChange: '1', userList: [{UserId: 'U1', UserName: '张三'}]}] : [],
       ...(outcome === 'back' ? {allowToBackSteps: [{rowid: 'PRIOR', title: '可退回步骤'}]} : {}),
       ...(outcome === 'force-back' || outcome === 'deny-returns' ? {AllowToForceBack: outcome === 'force-back', forceBackNodes: [{rowid: 'TARGET', title: '指定退回目标'}]} : {})}
     const query = vi.fn(async () => payload)
@@ -745,8 +749,8 @@ describe('flow run page mount', () => {
       expect(nodes?.text()).toContain('下一节点')
       expect(wrapper.findAllComponents(RendererForm).some(form => form.props('dataViewKey') === `${FLOW_WORKBENCH_SCENARIO_ID}@ApprovalInput@default`)).toBe(true)
       expect(view.rows[0]?.['payload']).toEqual(payload)
-      expect(readDirectory).toHaveBeenCalledTimes(outcome === 'directory' ? 1 : 0)
-      if (outcome === 'directory') ds.getView('ApprovalNodeInput')!.updateEditingValue('NEXT-1', 'ExecUserList', ['U2:李四'])
+      expect(readDirectory).toHaveBeenCalledTimes(selectPerson ? 1 : 0)
+      if (selectPerson) ds.getView('ApprovalNodeInput')!.updateEditingValue('NEXT-1', 'ExecUserList', ['U2:李四'])
       if (outcome === 'form-switch') {
         const tabs = wrapper.findComponent(RendererTabs)
         expect(tabs.exists()).toBe(true)
@@ -964,7 +968,7 @@ describe('flow run page mount', () => {
       await submit().trigger('click')
       await vi.waitFor(() => expect(dispatch).toHaveBeenCalledTimes(1))
       expect(dispatch).toHaveBeenCalledTimes(1)
-      expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({idea: '同意', notifyType: '0', nextNode: [{NodeId: 'NEXT-1', ExecUserList: outcome === 'directory' ? ['U2:李四'] : []}]}), expect.any(Function))
+      expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({idea: '同意', notifyType: '0', nextNode: [{NodeId: 'NEXT-1', ExecUserList: selectPerson ? ['U2:李四'] : []}]}), expect.any(Function))
       if (outcome.startsWith('readback')) {await verifyReadback(); return}
       if (outcome.startsWith('handoff')) {
         await flushPromises()
@@ -985,6 +989,10 @@ describe('flow run page mount', () => {
         if (outcome === 'handoff-sibling') expect(wrapper.text()).toContain('另有其他节点可见后继：OTHER（2 条）')
         expect(wrapper.text()).toContain(['handoff-empty','handoff-sibling'].includes(outcome)
           ? '所选节点暂无可见后继：NEXT-1' : '所选节点可见后继：NEXT-1（2 条）')
+        if(outcome==='handoff'){
+          expect(wrapper.text()).toContain('NEXT-1 所选第 1 人对应步骤 S2')
+          expect(wrapper.text()).not.toContain('对应步骤 S2、S3')
+        }
         expect(wrapper.text()).not.toContain('已接收')
         expect(dispatch).toHaveBeenCalledOnce()
         expect(callbacks.end).toHaveBeenCalledTimes(priorChecks + 1)
@@ -1025,7 +1033,7 @@ describe('flow run page mount', () => {
       expect(callbacks.succeeded).toHaveBeenCalledTimes(1)
       if (mobile) expect(dialog()?.props('modelValue') ?? false).toBe(false)
       expect(callbacks.failed).not.toHaveBeenCalled()
-      expect(callbacks.end).toHaveBeenCalledWith(expect.objectContaining({action: {name: '提交', nodes: [{nodeId: 'NEXT-1', title: '正式后续节点', direction: 'forward', selectedUsers: outcome === 'directory' ? ['U2:李四'] : []}]}, currentNode: expect.objectContaining({rowid: 'N2'}), opinionText: '同意'}))
+      expect(callbacks.end).toHaveBeenCalledWith(expect.objectContaining({action: {name: '提交', nodes: [{nodeId: 'NEXT-1', title: '正式后续节点', direction: 'forward', selectedUsers: selectPerson ? ['U2:李四'] : []}]}, currentNode: expect.objectContaining({rowid: 'N2'}), opinionText: '同意'}))
       expect(wrapper.findAll('button').find(item => item.text() === '办理')!.attributes('disabled')).toBeUndefined()
     } finally {wrapper.unmount(); originalOptionsView = undefined; originalDirectoryView = undefined; config.global.stubs = originalStubs; ds.destroy(); directorySet.destroy()}
   })

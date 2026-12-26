@@ -32,7 +32,7 @@
 
 | 交付项 | 已有功能与源码 | 优先动作 | 缺口或未证条件 | 建设与接收 |
 | --- | --- | --- | --- | --- |
-| [03-04-05-02-01](#03-04-05-02-01) 解析生效绑定 | 正式模型与 DataTable 已装配到 GetData，旧记录所写 GetTableData 不适用。已按查询核可读的库、表登记及唯一业务键。含企业隔离列的联合声明可解析到输出别名，隐藏或冲突的来源拒绝装配。[assembler.ts 287](../../src/platform-adapters/data-space/assembler.ts#L287)、[project-settings.ts 62](../../src/services/project/project-settings.ts#L62)、[data-space-design-api.ts 450](../../src/platform-adapters/api/platform/data-space/design/data-space-design-api.ts#L450)、[registered-table.ts 108](../../src/platform-adapters/data-space/registered-table.ts#L108) | 核定合同 | 数据方核同一应用在不同企业下返回的资源宿主、可读范围和版本。应用设计归属、当前请求头均不能替代生效绑定。 | 取得逐企业、应用及资源的生效查询，核同键异源和来源切换 |
+| [03-04-05-02-01](#03-04-05-02-01) 解析生效绑定 | 装配器核逻辑场景、来源空间、正式模型及字段。发布版本核来源库、对象和绑定摘要。主项目固定完整执行域，同应用切租户、访问租户或文件目录时拒绝迟回和旧实例。[assembler.ts 344](../../src/platform-adapters/data-space/assembler.ts#L344)、[runtime.ts 168](../../src/platform-adapters/data-space/runtime.ts#L168)、[runtime.ts 435](../../src/platform-adapters/data-space/runtime.ts#L435)、[lowcode-runtime-scenario-loader.test.ts 275](../../tests/runtime/data-space/lowcode-runtime-scenario-loader.test.ts#L275)、[lowcode-runtime-scenario-loader.test.ts 994](../../tests/runtime/data-space/lowcode-runtime-scenario-loader.test.ts#L994)、[lowcode-page-publication.test.ts 1357](../../tests/runtime/page-delivery/publication/lowcode-page-publication.test.ts#L1357) | 验证复用 | 本地已验同页同键分域重开、换库换模型、字段许可及旧版拒绝。生产数据方另核两家获准企业的实际归属、版本和可读范围。请求头本身不授予数据权。 | 取得逐企业、应用及资源的生效查询，核同键异源和来源切换 |
 | [03-04-05-02-02](#03-04-05-02-02) 装配模型合同 | 表接收 CRUD 配置，宿主为场景装配执行方。[data-table.ts 663](../../packages/spark-data/src/data-table.ts#L663)、[assembler.ts 376](../../src/platform-adapters/data-space/assembler.ts#L376) | 验证复用 | 须核同表多视图是否共用模型合同又隔离编辑 | 禁用可选来源目录，用已有正式绑定分别打开两个命名视图 |
 | [03-04-05-02-03](#03-04-05-02-03) 查询和级联 | 有级联监听，刷新后可自动建立当前行。自动指针与显式选择分开，current/selected 动作只接受显式选择。[cascade-delegate.ts 98](../../packages/spark-data/src/strategies/cascade/cascade-delegate.ts#L98)、[data-view.ts 756](../../packages/spark-data/src/data-view/data-view.ts#L756)、[selection-delegate.ts 124](../../packages/spark-data/src/strategies/selection/selection-delegate.ts#L124)、[data-view.ts 603](../../packages/spark-data/src/data-view/data-view.ts#L603) | 验证复用 | 实服聚合范围及分派写入仍待独立核验 | 分开验证显式选择、迟到查询和跨页汇总，无选择时禁止误派发 |
 | [03-04-05-02-04](#03-04-05-02-04) 编辑与条件提交 | 有视图保存、查询权限上下文及保存校验。[data-view.ts 2279](../../packages/spark-data/src/data-view/data-view.ts#L2279)、[query-context.ts 161](../../packages/spark-data/src/query/formal-owner/query/query-context.ts#L161)、[query-save-validation-delegate.ts 154](../../packages/spark-data/src/strategies/query-save/query-save-validation-delegate.ts#L154) | 核定合同 | 普通实体缺权限载荷时的正式含义仍需服务方确认 | 按实际改动核行键与字段，分别模拟撤权、只改一列和缺载荷 |
@@ -76,6 +76,8 @@
 2026-12-22 [第 1284 批](../data-space-retirement-ledger.md#appworks-connections-1284)（01，本地复核，合并回归通过）。复核表级执行及装配，跨企业的生效宿主、范围与版本仍须按资源查询。
 
 ## 验收标准
+
+2026-12-27 [第 1304 批](../data-space-retirement-ledger.md#appworks-scope-1304)（主仓 main，本地合并验收通过）。按计划文件名核原 23 项，限一个合并批。01 本地接通。逐项列明实际接收路径和未核条件。
 
 2026-12-25 只读实服回读（03-04-05-02）。现有网关登录后，无应用目录对 `Base_AppSystemList` 做 `GetData`：不带 `X-AppId` 时总数 73、本页 5 条；同一查询带 `X-AppId` 时总数收成 1。行上均有 `lingma_sys_params`（`d/e/h/m`）和 `lingma_sys_key`。按不存在主键过滤得到总数 0。未带登录的 `GetData` 返回 Code 500。未写业务数据。
 

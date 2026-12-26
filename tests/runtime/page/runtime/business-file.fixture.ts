@@ -24,7 +24,7 @@ export async function businessPage({projectId,command,input,ui,evidence}:Busines
   await view.refresh()
   view.setCurrentRow(view.rows[0]!)
   const rule = JSON.stringify([{type:'r-space',children:[{type:'r-button',props:{action:'host-command',command,input}}]}])
-  const source = {runtime,projectId,nodeId:'NODE',scenarioId:'D1',readRule:()=>rule}
+  const source = {runtime,projectId,nodeId:'NODE',scenarioId:'D1',readRule:()=>rule,verifyEntry:async()=>undefined}
   const host = createBusinessFileHost(source,()=>ui)
   const controller = new AbortController()
   const run = async () => host.invoke(command,input,controller.signal)

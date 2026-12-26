@@ -46,9 +46,14 @@ it('preserves one explicit return decision per selected branch and checks the co
 })
 
 it('compares every selected branch without assigning extra visible steps to missing branches',()=>{
-  expect(compareFlowRunSuccessors(['A','B','C'],['D','A','A','C'])).toEqual({
+  const selected = [{nodeId:'A',userIds:['U1','U2']},{nodeId:'B',userIds:[]},{nodeId:'C',userIds:[]}]
+  const rows = [{nodeId:'D',step:'1',userId:'U2'},{nodeId:'A',step:'2',userId:'U1'},
+    {nodeId:'A',step:'3'},{nodeId:'C',step:'4',userId:'U2'}]
+  expect(compareFlowRunSuccessors(selected,rows)).toEqual({
     matched:[{nodeId:'A',count:2},{nodeId:'C',count:1}],missing:['B'],additional:[{nodeId:'D',count:1}],
+    recipients:[{nodeId:'A',ordinal:1,steps:['2']},{nodeId:'A',ordinal:2,steps:[]}],
   })
+  expect(()=>compareFlowRunSuccessors(selected,[...rows,rows[0]!])).toThrow(/步骤/)
 })
 
 it('checks the exact handover on a complete graph and rejects inferred, ambiguous or reversed links', () => {
@@ -65,6 +70,19 @@ it('checks the exact handover on a complete graph and rejects inferred, ambiguou
   const joined = {...graph,nodes:[b,c,a],edges:[merge,edge]}
   expect(readStepHandover(joined,row)).toEqual({step:'B',previous:'A',relation:'汇合，共 2 个来源步骤'})
   expect(readStepHandover({...joined,edges:[reference,rollback]},row).relation).toBe('退回，目标步骤 C')
+  const resumed = {...c,LastStepID:'P'}
+  const parent = {...a,rowid:'P',stepId:'P',nodeId:'step:P'}
+  const resumption = {...graph,nodes:[parent,resumed,b,a]}
+  const back = {from:'step:P',to:'step:C',type:'ROLLBACK'}
+  const ref = {from:'step:C',to:'step:A',type:'ROLLBACK_TARGET'}
+  const next = {...edge,from:'step:C'}
+  expect(readStepHandover({...resumption,edges:[next,back,ref]},row)).toEqual({
+    step:'B',previous:'A',relation:'退回恢复后转交，退回步骤 C',
+  })
+  for(const edges of [[next,ref],[next,back],[next,back,ref,edge],[next,ref,ref,back],[next,ref,back,{...back,from:'step:A'}],
+    [next,ref,{...back,from:'step:A'}],[next,ref,back,{...ref,to:'step:P'}],[next,ref,back,{...next,type:'MERGE'}]]){
+    expect(()=>readStepHandover({...resumption,edges},row)).toThrow()
+  }
   expect(() => readStepHandover({...joined,nodes:[b,{...c,ReceiveNodeModelId:'foreign'},a]},row)).toThrow('汇合')
   for (const edges of [[merge], [edge,merge,merge], [edge,reference], [reference,rollback,merge], [rollback,reference,reference]]) {
     expect(() => readStepHandover({...joined,edges},row)).toThrow()

@@ -28,6 +28,8 @@ export class PdfInspectionTaskEvidence {
   private readonly jobs = new Map<string, string>()
   private readonly rules = new Map<string, string>()
   private readonly requests = new Map<string, string>()
+  /** 仅固定完成时的文件、来源与规则位置。忽略返回顺序，不缓存原文或规则实测值。 */
+  private readonly completed = new Map<string, string>()
 
   /** 接收已核验的初始化回执。同一请求可重读同一任务，其他请求不能占用该任务。 */
   confirm(requestId: unknown, inspectJobId: unknown): void {
@@ -66,9 +68,14 @@ export class PdfInspectionTaskEvidence {
     if (rule !== undefined && (typeof rule !== 'string' || !rule.trim() || previous !== undefined && previous !== rule)) {
       throw Error('任务与原核验规则不匹配')
     }
+    const summary = describeResults(row['files'],batch)
+    const signature = row['status']==='COMPLETED' ? completionEvidence(row['files']) : undefined
+    const prior = this.completed.get(request)
+    if (prior !== undefined && prior !== signature) throw Error('已完成任务的状态、文件或规则结果发生变化，请复核原任务')
     this.confirm(request, row['inspectJobId'])
     if (typeof rule === 'string') this.rules.set(request, rule)
-    return evidence + describeResults(row['files'],batch)
+    if (signature !== undefined) this.completed.set(request,signature)
+    return evidence + summary
   }
 }
 
@@ -112,6 +119,8 @@ function checkFiles(row: Readonly<Record<string, unknown>>, original: OriginalBa
   if (progress['total'] !== undefined && progress['total'] !== input.files.length) {
     throw Error('核验文件总数与原上传清单不符')
   }
+  if (progress['finished'] !== undefined && progress['finished'] !== files.length) throw Error('文件核验进度与明细不符')
+  if (remaining.size!==input.files.length || [...remaining].some(id=>!id.trim() || id.trim()!==id)) throw Error('原文件键缺失或重复')
   for (const file of files) {
     if (!isRecord(file) || typeof file['fileId'] !== 'string' || (file['sourceFileId'] !== null && file['sourceFileId'] !== undefined && file['sourceFileId'] !== file['fileId'])
       || (file['entryName'] !== null && file['entryName'] !== undefined) || !remaining.delete(file['fileId'])) {
@@ -190,4 +199,26 @@ function describeResults(files: unknown, batch?: OriginalBatch): string {
   }
   const summary = `通过 ${counts.PASS}，不通过 ${counts.FAIL}，待复核 ${counts.REVIEW}，核验异常 ${counts.ERROR}，执行失败 ${counts.FAILED}，状态待核 ${counts.unknown}。`
   return problems ? `${summary}规则问题 ${problems} 项。${positions.join('、')}。仅定位服务记录，未核原件字节与版本。` : summary
+}
+
+
+/** 同一任务重开时比较可核的终态字段，不能用同号替换的报告解释原问题。 */
+function completionEvidence(files: unknown): string {
+  if (!Array.isArray(files) || !files.length) throw Error('已完成任务缺少文件明细')
+  const ids = new Set<string>()
+  const members = files.map(file=>{
+    if (!isRecord(file)) throw Error('文件核验明细无效')
+    const id = file['fileId']
+    if (typeof id!=='string' || !id.trim() || id.trim()!==id || ids.has(id)) throw Error('文件核验明细键缺失或重复')
+    ids.add(id)
+    const rules = file['rules'] ?? []
+    if (!Array.isArray(rules)) throw Error('规则核验明细无效')
+    const positions = rules.map(rule=>{
+      if (!isRecord(rule)) throw Error('规则核验明细无效')
+      const evidence = rule['evidence']
+      return JSON.stringify([rule['ruleId'],rule['status'],rule['matched'],isRecord(evidence)?evidence['page']:null])
+    }).sort()
+    return JSON.stringify([id,file['sourceFileId'],file['entryName'],file['executionStatus'],file['conclusion'],positions])
+  })
+  return JSON.stringify(members.sort())
 }

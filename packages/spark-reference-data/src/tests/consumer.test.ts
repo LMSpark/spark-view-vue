@@ -61,13 +61,13 @@ it('refreshes other named views after an earlier denial and rejects a stale call
     columns:['rowid','typeid','txt','val'].map(name=>({name,type:'string',isPrimaryKey:name==='rowid'})),
   }}})
   const first=data.getView(modelName,'a')!, second=data.getView(modelName,'b')!
-  let rejected=false
+  let rejected=false, changed=false
   try {
     for(const view of [first,second])view.filterExpression={field:'typeid',operator:'eq',value:'T'}
     for(const view of [first,second])view.bindQueryExecutor({executeQuery:async()=>{
       if(rejected && view===first)throw Error('读取被拒绝')
       return {
-        rows:[{rowid:'E',typeid:'T',txt:rejected?'新选项':'旧选项',val:'0'},{rowid:'D',typeid:'T',txt:'旧选项',val:0}],total:2,countReported:true,
+        rows:[{rowid:changed?'replacement':'E',typeid:'T',txt:rejected?'新选项':'旧选项',val:'0'},{rowid:'D',typeid:'T',txt:'旧选项',val:0}],total:2,countReported:true,
         resultPrimaryKey:'rowid',rowKey:row=>row['rowid'],assertIdentity:()=>undefined,
         readFieldAccess:()=>'visible',fieldAccess:()=>({read:'visible',write:'denied',component:'readonly',required:false,writeMode:'readonly'}),
         addActionState:()=>'hidden',editActionState:()=>'hidden',deleteActionState:()=>'hidden',
@@ -75,6 +75,14 @@ it('refreshes other named views after an earlier denial and rejects a stale call
       }
     }})
     await DictionaryConsumer.refreshOptions([first,second],()=>undefined)
+    const verify = (value:unknown) => DictionaryConsumer.verifyChoices([{view:first,value}],()=>undefined)
+    await verify('0')
+    await verify(0)
+    changed=true
+    await expect(verify('0')).rejects.toThrow('原字典条目')
+    await verify(0)
+    expect(first.rows[0]?.['rowid']).toBe('E')
+    await expect(verify('absent')).rejects.toThrow('不可见')
     rejected=true
     await expect(DictionaryConsumer.refreshOptions([first,second],()=>undefined)).rejects.toThrow('读取被拒绝')
     expect(second.rows[0]?.['txt']).toBe('新选项')

@@ -32,14 +32,14 @@ function checkResult(view: DataView, context: Record<string,string>): void {
 /** 将本次办理选中的分支与原页面实例绑定，回读失败时仍核同一范围。 */
 type HandlingTarget = Readonly<{
   /** 提交确认时的原分支，不从回读结果反推。 */
-  selectedNodeIds: readonly string[]
+  selectedTargets: Parameters<typeof compareFlowRunSuccessors>[0]
   /** 页面仍在使用的原数据空间。 */
   current(): DataSet | undefined
 }>
 
 /** 只保留原次正式键。重试复用同一目标，不能从当前待办或工作台页码另选。 */
 export function captureHandlingReadback(ds: DataSet, page: FlowRunPreparedPage, target: HandlingTarget): () => Promise<string> {
-  const {current,selectedNodeIds} = target
+  const {current,selectedTargets} = target
   const waiting = ds.getView(FLOW_WORKBENCH_WAITING_META, 'handlingWaiting')
   const original = waiting?.rows[0]
   if (!waiting || !original) throw Error('缺少原待办')
@@ -71,12 +71,17 @@ export function captureHandlingReadback(ds: DataSet, page: FlowRunPreparedPage, 
       if (waiting.rows[0]?.['rowid'] !== waitingId) throw Error('同一步骤的待办键已变化')
     }
     const seen = new Set<string>()
-    const visible: string[] = []
+    const visible: Array<{nodeId:string;step:string;userId?:string}> = []
     for (const row of processed.rows) {
       const models = ['FlowID','WFMID'].filter(field => Object.hasOwn(row, field))
       processed.captureReadRow(row, ['rowid','WFOBJID','LastStepID','SendUserId','SendNodeModelId','ReceiveNodeModelId','StepState','STEPTYPE', ...models])()
       const id = key(row['rowid'])
-      visible.push(key(row['ReceiveNodeModelId']))
+      const next = {nodeId:key(row['ReceiveNodeModelId']),step:id}
+      if (Object.hasOwn(row,'ReceiveUserId') && processed.fieldAccess(row,'ReceiveUserId').read === 'visible'
+        && row['ReceiveUserId'] !== null && row['ReceiveUserId'] !== undefined && row['ReceiveUserId'] !== '') {
+        processed.captureReadRow(row,['ReceiveUserId'])()
+        visible.push({...next,userId:key(row['ReceiveUserId'])})
+      } else visible.push(next)
       if (seen.has(id) || id === stepId || row['WFOBJID'] !== wfid || row['LastStepID'] !== stepId
         || row['SendUserId'] !== currentUserId || row['SendNodeModelId'] !== nodeId
         || !models.length || models.some(field => row[field] !== flowModelId)
@@ -88,8 +93,11 @@ export function captureHandlingReadback(ds: DataSet, page: FlowRunPreparedPage, 
     const pending = waiting.rows.length ? '本人原待办仍可见' : '本次未查到本人原待办'
     const sent = seen.size ? `本人已办中可见 ${seen.size} 条关联后继步骤` : '本次未查到关联已办'
     const lines = [pending,sent]
-    if (selectedNodeIds.length) {
-      const {matched,missing,additional} = compareFlowRunSuccessors(selectedNodeIds,visible)
+    if (selectedTargets.length) {
+      const {matched,missing,additional,recipients} = compareFlowRunSuccessors(selectedTargets,visible)
+      for (const {nodeId:branch,ordinal,steps} of recipients) {
+        lines.push(`${branch} 所选第 ${ordinal} 人${steps.length ? `对应步骤 ${steps.join('、')}` : '暂无可核对的后继步骤'}`)
+      }
       const describe = (items: typeof matched) => items.map(item => `${item.nodeId}（${item.count} 条）`).join('、')
       if (matched.length) lines.push(`所选节点可见后继：${describe(matched)}`)
       if (missing.length) lines.push(`所选节点暂无可见后继：${missing.join('、')}`)

@@ -39,6 +39,15 @@ export function prepareReportDelivery(order:ReportOutputOrder, initial:OutputSou
   }
   guard()
 
+  // 一次出件与文件读取并非同一事务。交接前再次核原模板、关系范围和调用方许可。
+  const revalidate = async () => {
+    guard()
+    const fresh = await read()
+    guard()
+    const latest = captureReportOutput(order,fresh.source,fresh.scope)
+    if (latest.identity !== original.identity || JSON.stringify(fresh.scope) !== JSON.stringify(initial.scope)) throw Error('原模板或范围已变化')
+  }
+
   type ReceiveFile = (fileName:string,bytes:Uint8Array)=>Promise<void>
   const readHash = async (receiveFile?:ReceiveFile) => {
     let content: Uint8Array | undefined
@@ -72,6 +81,7 @@ export function prepareReportDelivery(order:ReportOutputOrder, initial:OutputSou
         typeof row['sha256'] !== 'string') throw Error('原文件摘要未能回读')
       view.captureReadRow(row,['fileName','sha256'])()
       const evidence = original.verify(row['sha256'],tenantId,previous)
+      await revalidate()
       if (receiveFile) {
         if (!content) throw Error('未取得原报表内容')
         guard()
@@ -84,11 +94,7 @@ export function prepareReportDelivery(order:ReportOutputOrder, initial:OutputSou
 
   return {reopen:!!previous,record:(proof:ReportFileEvidence)=>original.record(proof,tenantId), async execute(receiveFile?:ReceiveFile) {
     if (receiveFile && !previous) throw Error('下载须持有原成果证据')
-    guard()
-    const fresh = await read()
-    guard()
-    const latest = captureReportOutput(order,fresh.source,fresh.scope)
-    if (latest.identity !== original.identity || JSON.stringify(fresh.scope) !== JSON.stringify(initial.scope)) throw Error('原模板或范围已变化')
+    await revalidate()
     if (!previous) {
       await submitFileOperation({
         order,resourceId:'report:export',scenarioId,target:data.reportid,check:guard,

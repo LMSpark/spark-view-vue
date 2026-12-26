@@ -59,6 +59,12 @@ it('reports visible execution states without turning missing, repeated or foreig
     {...node,rowid:'S2',status:'FAILED',error_message:'输入缺失',retry_count:2}],target)
   expect(text).toContain('记录 S2），重试 2 次，失败原因 输入缺失')
   expect(text).toContain('重试 0 次，输出定位 S/output_params')
+    for(const [output,label] of [['[{"value":"private"}]','输出定位 S/output_params'],['[]','已记录空输出'],
+      ['[1]','输出格式异常'],['{','输出格式异常'],['null','输出待核']] as const){
+      const message=readWorkflowInstance(run,[{...node,output_params:output}],target)
+      expect(message).toContain(label)
+      expect(message).not.toContain('private')
+    }
   expect(text).not.toContain('private')
   expect(readWorkflowInstance({...run,status:'FAILED'},[{...node,status:'FAILED'}],target)).toContain('节点 N 失败')
   expect(readWorkflowInstance({...run,status:'RUNNING'},[],target)).toContain('执行中')

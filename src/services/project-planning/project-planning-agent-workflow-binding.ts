@@ -368,6 +368,18 @@ function guardProjectPlanningBlueprint(
     options.assertPlanningInput?.('start')
   }
   const snapshot = <T>(value: T): T => cloneFrozenPlanningValue(value)
+  // 在通知已确认前一次建索引。重复的正式键不能按树序命中首个节点。
+  function confirmedIndex(root: ProjectBlueprintTreeNodeData) {
+    const index = new Map<string,ProjectBlueprintTreeNodeData>()
+    const pending = [root]
+    while (pending.length) {
+      const node = pending.pop()
+      if (!node?.nodeId.trim() || index.has(node.nodeId)) throw Error('项目策划回读节点身份缺失或重复，请核对原提交，勿重复提交')
+      index.set(node.nodeId,node)
+      if (node.children) for (const child of node.children) pending.push(child)
+    }
+    return index
+  }
   let confirmedDataViewCompletion: ReturnType<ProjectBlueprint['completeProjectPlanning']> | undefined
   let dataViewCommandStarted = false
   const tree = (): ProjectBlueprint['blueprintTree'] => owner?.treeProjection() ?? project.blueprintTree
@@ -433,9 +445,9 @@ function guardProjectPlanningBlueprint(
         }
       }
       await owner.applyLeafMoveBatch({beforeTree:before,commands:moves,expectedTree:plan.expectedTree,beforeStage:beginReviewedBatch})
-      const confirmed=owner.treeProjection(),confirmedNodes=flatten(confirmed)
+      const confirmed=owner.treeProjection(),confirmedNodes=confirmedIndex(confirmed)
       for(const command of moves){
-        const actual=confirmedNodes.find(node=>node.nodeId===command.nodeId),planned=requestedNodes.find(node=>node.nodeId===command.nodeId)
+        const actual=confirmedNodes.get(command.nodeId),planned=requestedNodes.find(node=>node.nodeId===command.nodeId)
         if(!actual||!planned||actual.projectId!==owner.projectId||actual.parentNodeId!==planned.parentNodeId)throw new Error(`项目策划移动批次正式回读身份不一致：${command.nodeId}`)
         const wire = readConfirmedBlueprintFields(actual, command, project.projectId)
         const mismatches=Object.entries(command.fields).filter(([field,value])=>field!=='prowid'&&String(wire[field])!==String(value))
@@ -484,9 +496,9 @@ function guardProjectPlanningBlueprint(
         },
         afterCreate,
       })
-      const confirmed=owner.treeProjection()
+      const confirmed=owner.treeProjection(),confirmedNodes=confirmedIndex(confirmed)
       for(const command of plan.commands){
-        const actual=flatten(confirmed).find(node=>node.nodeId===command.nodeId)
+        const actual=confirmedNodes.get(command.nodeId)
         if(actual?.projectId!==owner.projectId)throw new Error(`项目策划混合命令正式回读缺少目标 ${command.nodeId}`)
         const wire = readConfirmedBlueprintFields(actual, command, project.projectId)
         if(command.kind==='create'&&actual.parentNodeId!==command.parentNodeId)throw new Error(`项目策划混合新增回读父身份不一致 ${command.nodeId}`)
@@ -550,10 +562,10 @@ function guardProjectPlanningBlueprint(
         }
         throw error
       }
-      const confirmed = owner.treeProjection()
+      const confirmed = owner.treeProjection(), confirmedNodes = confirmedIndex(confirmed)
       for(const update of plan.commands){
         const previous=previousNodes.find(node=>node.nodeId===update.nodeId)
-        const confirmedNode=flatten(confirmed).find(candidate=>candidate.nodeId===update.nodeId)
+        const confirmedNode=confirmedNodes.get(update.nodeId)
         if(!previous)throw new Error(`项目策划 DataView 更新缺少原树身份 ${update.nodeId}`)
         if(confirmedNode?.parentNodeId!==previous.parentNodeId||(confirmedNode.children?.length??0)!==0)throw new Error(`项目策划 DataView 更新后正式树回读身份不一致 ${update.nodeId}`)
         const confirmedWire = readConfirmedBlueprintFields(confirmedNode, update, project.projectId)
@@ -631,9 +643,9 @@ function guardProjectPlanningBlueprint(
     if (ids.length !== plannedChildren.length || ids.some((id,index) => String(id) !== plannedChildren[index]?.nodeId)) {
       throw new Error('项目策划批量新增回执身份与稳定 nodeId 集合不一致')
     }
-    const confirmed = owner.treeProjection()
+    const confirmed = owner.treeProjection(), confirmedNodes = confirmedIndex(confirmed)
     for (const submitted of plannedChildren) {
-      const confirmedNode = flatten(confirmed).find(node => node.nodeId === submitted.nodeId && node.parentNodeId === submitted.parentNodeId)
+      const confirmedNode = confirmedNodes.get(submitted.nodeId)
       if (!confirmedNode) throw new Error(`项目策划新增命令完成后，当前 DataView 树回读缺少目标节点 ${submitted.nodeId}`)
       const confirmedWire = readConfirmedBlueprintFields(confirmedNode, submitted, project.projectId)
       const wireMismatches = Object.entries(submitted.fields).filter(([field, value]) => String(confirmedWire[field]) !== String(value))

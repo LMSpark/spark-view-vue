@@ -5,6 +5,7 @@
  * AI用途：从原选项取节点身份、标题和方向，忽略未选分支的旧选择。
  */
 import {assertFlowRunBranches, readFlowRunNextTargets} from '../flow-run-handle-options'
+import {handlingUserId} from './handling-people'
 
 /** 本次参数视图每个节点的有效输入，节点键由宿主从原行取得。 */
 type BranchInput = Readonly<{
@@ -37,21 +38,48 @@ export function captureFlowRunBranches(data: Record<string, unknown>, inputs: re
   const nodes = selected.map(node => ({NodeId:node.nodeId, ExecUserList:node.selectedUsers}))
   const isReturn = returning === true
   assertFlowRunBranches(data, nodes, isReturn)
-  return {selected, nodes, isReturn}
+  const targetsForReadback = Object.freeze(nodes.map(node=>Object.freeze({
+    nodeId:node.NodeId,userIds:Object.freeze(node.ExecUserList.map(handlingUserId)),
+  })))
+  return {selected, nodes, isReturn, targetsForReadback}
 }
 
-/** 按原节点核对所选分支和本人可见后继。步骤条数不代表接收人数或本次命令的执行结果。 */
-export function compareFlowRunSuccessors(selected: readonly string[], visible: readonly string[]) {
+/** 已按原实例、发送人、父步骤和流程核验的单个后继。不可读的接收人不得参与人员配对。 */
+type VisibleSuccessor = Readonly<{
+  /** 后继节点键。 */
+  nodeId: string
+  /** 后继步骤键。 */
+  step: string
+  /** 本次允许读取的接收人键。 */
+  userId?: string
+}>
+
+/** 按原节点和指定人逐个列出可见步骤。只交付所选顺序，不泄露其他办理人的身份或推断签收。 */
+export function compareFlowRunSuccessors(selected: ReturnType<typeof captureFlowRunBranches>['targetsForReadback'], visible: readonly VisibleSuccessor[]) {
   const counts = new Map<string, number>()
-  for (const nodeId of visible) counts.set(nodeId, (counts.get(nodeId) ?? 0) + 1)
+  const seen = new Set<string>()
+  const steps = new Map<string,string[]>()
+  for (const {nodeId,step,userId} of visible) {
+    if (!step.trim() || step.trim()!==step || seen.has(step)) throw Error('交接步骤键缺失或重复')
+    seen.add(step)
+    counts.set(nodeId, (counts.get(nodeId) ?? 0) + 1)
+    if (!userId) continue
+    const key = JSON.stringify([nodeId,userId])
+    const list = steps.get(key) ?? []
+    list.push(step)
+    steps.set(key,list)
+  }
+  const recipients = selected.flatMap(({nodeId,userIds})=>userIds.map((id,index)=>({
+    nodeId,ordinal:index+1,steps:steps.get(JSON.stringify([nodeId,id])) ?? [],
+  })))
   const matched: Array<{nodeId: string; count: number}> = []
   const missing: string[] = []
-  for (const nodeId of new Set(selected)) {
+  for (const {nodeId} of selected) {
     const count = counts.get(nodeId)
     if (count) matched.push({nodeId,count})
     else missing.push(nodeId)
     counts.delete(nodeId)
   }
   const additional = Array.from(counts, ([nodeId,count]) => ({nodeId,count}))
-  return {matched,missing,additional}
+  return {matched,missing,additional,recipients}
 }

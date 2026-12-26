@@ -162,21 +162,25 @@ describe('formal topic catalog pages', () => {
     }finally{release();catalog.mockRestore()}
   })
 
-  it('已发布的业务按钮按目标行的正式外键读取文件与分表，禁止重新导入',async()=>{
+  it.each([false,true])('已发布的业务按钮按目标行的正式外键读取文件与分表，禁止重新导入，回读后撤权 %s',async revoked=>{
     state.http.records['Base_ImportData_log']=['L1','L2'].map(id=>({rowid:id,batch_id:id,type:'excel',import_status:'success',uploadFileName:'同名.xlsx'}))
     state.http.records['Base_ImportData_log_table']=[
       {rowid:'D1',log_id:'L1',db_name:'db',table_name:'other',row_count:9},
       {rowid:'D2',log_id:'L2',db_name:'db',table_name:'orders',row_count:17},
     ]
+    let grants=0
     const request = state.http.request.bind(state.http)
     const spy=vi.spyOn(state.http,'request').mockImplementation(async config=>{
-      if(config.url===`/api/FormDesign/menus/withPermissions/${state.appId}/U`)return menuGrant()
+      if(config.url===`/api/FormDesign/menus/withPermissions/${state.appId}/U`)return ++grants>1&&revoked?menuGrant({rowid:'TAG',hasPermission:false,status:1}):menuGrant()
       return request(config)
     })
     const f=await businessPage({projectId:state.appId,command:'business.readExcelImport',input:{...binding,logField:'sourceLog'},
       ui:{browseFiles:vi.fn(),showConfirm:vi.fn(),downloadFile:vi.fn()}})
     try {
-      await expect(f.run()).resolves.toMatchObject({id:'L2',details:[{key:'D2',table:'orders',written:17}]})
+      if(revoked)await expect(f.run()).rejects.toThrow()
+      else await expect(f.run()).resolves.toMatchObject({id:'L2',message:expect.stringContaining('db.orders 17 行'),
+        records:[{logId:'L2',key:'D2',table:'orders',written:17,status:'success',rowOutcome:'unknown',replayAllowed:false}]})
+      expect(grants).toBe(2)
       expect(spy.mock.calls.every(([config])=>config.url!=='/api/File/importExcel')).toBe(true)
     }finally{spy.mockRestore();f.runtime.dispose()}
   })
@@ -547,11 +551,11 @@ describe('formal topic catalog pages', () => {
       expect(state.http.saves[0]?.table).toBe('Base_WorkflowDefinition')
     }
   })
-  it.each(['read','other-definition','hidden','changed','database','registration','field-registration','missing-registration'])('checks one run from the selected workflow through both registered models (%s)',async mode=>{
+  it.each(['read','changed-node','changed-output','other-definition','hidden','changed','database','registration','field-registration','missing-registration'])('checks one run from the selected workflow through both registered models (%s)',async mode=>{
     const run={rowid:'I1',workflow_id:mode==='other-definition'?'W2':'W1',status:'RUNNING'}
     state.http.records['Base_Workflow_Instance']=[run,{...run,rowid:'I2'}]
     state.http.records['Base_Workflow_NodeInstance']=[
-      {rowid:'S1',workflow_instance_id:'I1',node_id:'N1',status:'SUCCESS',retry_count:0},
+      {rowid:'S1',workflow_instance_id:'I1',node_id:'N1',status:'SUCCESS',retry_count:0,output_params:'[{"value":"private"}]'},
       {rowid:'S3',workflow_instance_id:'I1',node_id:'N1',status:'FAILED',retry_count:2,error_message:'条目失效'},
       {rowid:'S2',workflow_instance_id:'I2',node_id:'N2',status:'FAILED'},
     ]
@@ -564,6 +568,14 @@ describe('formal topic catalog pages', () => {
       else state.instanceSource.sourceTableId='OTHER'
     }
     if(mode==='changed')state.http.beforeDefinitionRead=async table=>{if(table==='Base_Workflow_NodeInstance')run.status='FAILED'}
+    let detailReads=0
+    if(mode==='read'||mode==='changed-node'||mode==='changed-output')state.http.beforeDefinitionRead=async table=>{
+      if(table!=='Base_Workflow_NodeInstance'||++detailReads!==2)return
+      const rows=state.http.records['Base_Workflow_NodeInstance']!
+      if(mode==='changed-node')rows[1]!['retry_count']=3
+      if(mode==='changed-output')rows[0]!['output_params']='[{"value":"other"}]'
+      rows.reverse()
+    }
     const path=`/apps/${state.appId}/catalog`
     const router=createRouter({history:createMemoryHistory(),routes:[{path,component:Workflow,meta:{blueprintScenarioId:WORKFLOW}}]})
     await router.push(path);await router.isReady()
@@ -579,7 +591,12 @@ describe('formal topic catalog pages', () => {
     action?.vm.$emit('click')
     await vi.waitFor(()=>expect(wrapper.text()).toContain(mode==='read'?'实例 I1 执行中':'未能核对运行实例'))
     expect(wrapper.text().includes('节点 N1 成功')).toBe(mode==='read')
-    if (mode==='read') expect(wrapper.text()).toContain('记录 S3），重试 2 次，失败原因 条目失效')
+    if (mode==='read') {
+      expect(detailReads).toBe(2)
+      expect(wrapper.text()).toContain('输出定位 S1/output_params')
+      expect(wrapper.text()).not.toContain('private')
+      expect(wrapper.text()).toContain('记录 S3），重试 2 次，失败原因 条目失效')
+    }
     expect(wrapper.text()).not.toContain('节点 N2')
     expect(state.http.saves).toHaveLength(0)
   })

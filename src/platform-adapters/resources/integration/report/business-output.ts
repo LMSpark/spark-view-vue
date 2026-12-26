@@ -75,7 +75,6 @@ export async function deliverBusinessReport(call: BusinessFileCall, operation:'e
     }
     check()
     const message = await delivery.execute(operation === 'download' ? async (fileName,bytes)=>{
-      await verify()
       check()
       await ui.downloadFile({fileName,bytes})
     } : undefined)

@@ -7,6 +7,7 @@ import * as BlueprintDocument from '@/platform-adapters/resources/application/pr
 import {catalogField, createDimensionDataSet} from '../../../../runtime/application/dimension/dimension.fixture'
 import {getVuePageOptions} from '@/registries/vue-page-registry'
 import {installFunctionPageLifecycle, CATALOG, DIMENSION, LEDGER, TARGET, disposals, setup, requireDataViewKey} from './application-function-page-entry.fixtures'
+import {LowcodeDictionary} from '@/platform-adapters/resources/structured-config/dictionary/resource'
 import {fixtureState} from './application-function-page-entry.mock-state'
 
 vi.mock('@/services/sse-events', async importOriginal => ({
@@ -387,6 +388,27 @@ describe('application function page navigation and delivery', () => {
     expect(hosts[0]?.['title']).toBe('正式新值')
     expect(page.navHost.dialogError.value).toBe('')
     expect(page.notice.value).toBe('修改导航宿主成功')
+  })
+  it.each(['navigation','desktop'])('rejects a replaced dictionary identity before saving %s', async mode=>{
+    fixtureState.desktopReceipt={hostRows:[],desktopRows:[]}
+    const {page,view,save,receiptSaves,dictionaryRows}=await setup({nodeId:'NODE-1',blueprintTab:'navAttr'})
+    await vi.waitFor(()=>expect(page.desktop.view.value).toBeDefined())
+    const desktop=mode==='desktop'
+    const name=desktop?'Dict_Desktop_AppType':'NavigationType'
+    const options=page.treeContext.value!.runtime.getDataSet(LowcodeDictionary.editorScenarioId)!.getView('_Base_DictData',name)!
+    const entry=dictionaryRows[0]!
+    entry['typeid']=name
+    await options.refresh()
+    if(desktop)await page.desktop.toggle()
+    const target=desktop?page.desktop.view.value!:view
+    target.updateEditingValue('NODE-1',desktop?'AppType':'NavigationType','3')
+    entry['rowid']='D2'
+    if(desktop)await page.desktop.saveCreate()
+    else await page.saveBlueprintChanges()
+    expect(desktop?page.desktop.dialogError.value:page.error.value).toContain('原字典条目')
+    expect(options.rows[0]?.['rowid']).toBe('D1')
+    expect(receiptSaves?.desktop).not.toHaveBeenCalled()
+    expect(save).not.toHaveBeenCalled()
   })
   it('can reopen the original desktop receipt after returning to its node',async()=>{
     const rows:DataRow[]=[]

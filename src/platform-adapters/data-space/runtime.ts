@@ -5,6 +5,7 @@
  * AI用途：按绑定加载正式模型和关系，发布证明与当前模型不符时要求重新发布。
  */
 import {sha256, isRecord} from '@spark-appworks/spark-utils'
+import {fingerprint} from '../api/request-input-shared'
 import {formatFileSnapshotName} from '@spark-appworks/spark-files'
 import { DATA_SPACE_DESIGN_FORM_KEY, type DataSpaceApi } from '@/platform-adapters/api'
 import {
@@ -163,17 +164,24 @@ export async function loadScenarioDataSet(request: LoadScenarioDataSetInput): Pr
  catch(error){result.dataSet.destroy();throw error}
 }
 
-/** 当前请求的应用头。调用方固定这一次读取；之后只核对令牌和应用头是否仍是这一次。 */
+/** 在任何异步操作之前固定完整执行域。即使原请求对象被原地更新，已观察到的切域也不可复活。 */
+function captureExecutionScope(read:()=>ReturnType<typeof lowcodeApi.readRequestScope>, reason:string) {
+  const initial = read()
+  const identity = fingerprint(initial)
+  let stale = false
+  return {projectId:initial.headers['X-AppId'],assertCurrent() {
+    if (stale || fingerprint(read()) !== identity) {
+      stale = true
+      throw new Error(`SPARK_EXECUTION_SCOPE_STALE: ${reason}`)
+    }
+  }}
+}
+
+/** 固定当前应用、租户、访问租户和本次会话。不能单凭应用相同沿用上一次装配。 */
 export function readLowcodeExecutionProject(): Readonly<{projectId: string; assertCurrent: () => void}> {
- const scope = lowcodeApi.readRequestScope()
- const projectId = scope.headers['X-AppId']
- if (!projectId) throw new Error('SPARK_EXECUTION_SCOPE_REQUIRED: 缺少当前应用身份')
- return {projectId, assertCurrent(): void {
-  const current = lowcodeApi.readRequestScope()
-  if (current.token !== scope.token || current.headers['X-AppId'] !== projectId) {
-   throw new Error('SPARK_EXECUTION_SCOPE_STALE: 场景请求所属应用已失效')
-  }
- }}
+  const {projectId,assertCurrent} = captureExecutionScope(()=>lowcodeApi.readRequestScope(),'场景请求所属应用已失效')
+  if (!projectId) throw new Error('SPARK_EXECUTION_SCOPE_REQUIRED: 缺少当前应用身份')
+  return {projectId,assertCurrent}
 }
 
 /** 原生 Plan 与发布收据共用当前应用的正式原节点读取，各自声明字段范围。 */
@@ -599,15 +607,14 @@ export async function assembleLowcodeRuntimeDataSetPlan(request: Readonly<{
  const plan = parseRuntimeDataSetPlanFile(input.text, input.scenarioId)
  input.assertCurrent()
  const {dataSpace, readScope} = executionScopeOf(input.projectId)
- const original = readScope()
- const assertCurrent = () => {
-  input.assertCurrent()
-  const current = readScope()
-  if (current.token !== original.token || (input.projectId !== APPLICATION_CATALOG_PROJECT_ID
-    && (original.headers['X-AppId'] !== input.projectId || current.headers['X-AppId'] !== input.projectId))) {
-   throw new Error('SPARK_EXECUTION_SCOPE_STALE: Dataset Plan 原执行域已失效')
+  const scope = captureExecutionScope(readScope,'Dataset Plan 原执行域已失效')
+  const assertCurrent = () => {
+    input.assertCurrent()
+    scope.assertCurrent()
+    if (input.projectId !== APPLICATION_CATALOG_PROJECT_ID && scope.projectId !== input.projectId) {
+      throw new Error('SPARK_EXECUTION_SCOPE_STALE: Dataset Plan 原执行域已失效')
+    }
   }
- }
  assertCurrent()
  let resourceOwners: Pick<LowcodeDataSpaceAssemblerInput, 'fileExecutors' | 'commandBindings'> = {}
  const expected = runtimePlanResourceTableNames(input.scenarioId)
@@ -662,12 +669,7 @@ async function loadCatalogRuntimeScenario(command: Readonly<{ projectId: string;
  const {projectId, scenarioId} = command
  const resource = resolveSystemScenarioResource(scenarioId)
  if (!resource) throw new Error(`CATALOG_SCENARIO_SOURCE_MISSING: ${scenarioId} 不是已登记的系统场景，目录作用域不能装配`)
- const token = readLowcodeCatalogRuntimeRequestScope().token
- const assertCurrent = (): void => {
-  if (readLowcodeCatalogRuntimeRequestScope().token !== token) {
-   throw new Error('SPARK_EXECUTION_SCOPE_STALE: 目录作用域登录会话或应用代次已变化')
-  }
- }
+  const {assertCurrent} = captureExecutionScope(readLowcodeCatalogRuntimeRequestScope,'目录作用域登录会话或应用代次已变化')
  assertCurrent()
  const text = await readRepositoryScenarioText(resource, assertCurrent)
  assertCurrent()
@@ -728,16 +730,8 @@ export async function loadLowcodeDataSpaceMetadata(dataSpaceId: string,
    || dataSpaceId === '.' || dataSpaceId === '..' || /[\\/%\u0000-\u001f\u007f]/.test(dataSpaceId)) {
   throw new Error('DATA_SPACE_METADATA_TARGET: 数据空间 ID 无效')
  }
- const scope = lowcodeApi.readRequestScope()
- const assertCurrent = (): void => {
-  const current = lowcodeApi.readRequestScope()
-  if (!scope.headers['X-AppId'] || current.token !== scope.token
-    || current.headers['X-AppId'] !== scope.headers['X-AppId']) {
-   throw new Error('SPARK_EXECUTION_SCOPE_STALE: 元数据请求所属应用已失效')
-  }
- }
- assertCurrent()
- const projectId = scope.headers['X-AppId']
+  const {projectId,assertCurrent} = captureExecutionScope(()=>lowcodeApi.readRequestScope(),'元数据请求所属应用已失效')
+  assertCurrent()
  if (!projectId) throw new Error('SPARK_EXECUTION_SCOPE_STALE: 元数据请求所属应用已失效')
  const text = await createLowcodeProjectGateways(projectId).scenarioViews.readText(DATA_SPACE_DESIGN_FORM_KEY)
  assertCurrent()

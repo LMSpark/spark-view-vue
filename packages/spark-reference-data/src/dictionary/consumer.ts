@@ -38,15 +38,39 @@ function assertDictionaryChoices(view: DataView): void {
   const filter = view.filterExpression
   if (!filter || !('field' in filter) || filter.field !== 'typeid' || filter.operator !== 'eq' ||
     typeof filter.value !== 'string' || !filter.value.trim()) throw Error('字典选项缺少唯一类型键')
-  const seen = new Set<unknown>()
+  const seen = new Set<unknown>(), ids = new Set<string>()
   for (const row of view.rows) {
-    if (['typeid','val','txt'].some(field => view.fieldAccess(row,field).read !== 'visible') ||
+    const id = row['rowid']
+    if (typeof id !== 'string' || !id.trim() || id !== id.trim() || view.getPkKey(row) !== id || ids.has(id)) {
+      throw Error('字典条目正式键不唯一或与查询不符')
+    }
+    ids.add(id)
+    if (['rowid','typeid','val','txt'].some(field => view.fieldAccess(row,field).read !== 'visible') ||
       row['typeid'] !== filter.value) throw Error('字典条目不可读或不属于当前类型')
     const value = row['val']
     if (!(typeof value === 'string' && value.trim() || typeof value === 'number' && Number.isFinite(value)) ||
       typeof row['txt'] !== 'string' || !row['txt'].trim() || seen.has(value)) throw Error('字典原值重复或选项不完整')
     seen.add(value)
   }
+}
+
+/** 业务字段的原生选值与当次命名视图。 */
+type SelectedChoice = Readonly<{
+  /** 用户实际见到候选的视图。 */
+  view: DataView
+  /** 不做文本与数字互转。 */
+  value: unknown
+}>
+
+function selectedChoice(view: DataView, value: unknown) {
+  if(view.dataTable?.modelBinding?.modelName !== '_Base_DictData')throw Error('字典选值缺少正式条目视图')
+  complete(view)
+  assertDictionaryChoices(view)
+  const row = view.rows.find(item => Object.is(item['val'],value))
+  if (!row) throw Error('原字典值已不可见或类型已变化，请重新选择')
+  const check = view.captureReadRow(row,['rowid','typeid','val','txt'])
+  check()
+  return {id:row['rowid'],type:row['typeid'],label:row['txt'],check}
 }
 
 /** 字典选项与定义的读取约束。页面运行实例及执行域由调用方核对。 */
@@ -67,6 +91,28 @@ export class DictionaryConsumer {
       if(result.status==='rejected') throw result.reason
       result.value()
     }
+  }
+
+  /** 仅核本次采用的值。独立读原类型，保持原选择器和历史显示不变。 */
+  static async verifyChoices(selections:readonly SelectedChoice[], check:()=>void):Promise<void> {
+    check()
+    const targets = selections.map(({view,value}) => ({view,value,original:selectedChoice(view,value)}))
+    for (const {view,value,original} of targets) {
+      check()
+      original.check()
+      await withQueryView(view,'selectedChoice',async fresh=>{
+        fresh.filterExpression = view.filterExpression
+        fresh.queryConfig = {...view.queryConfig,allPages:true,cacheType:'none'}
+        await fresh.refresh()
+        check()
+        const current = selectedChoice(fresh,value)
+        if (current.id !== original.id || current.type !== original.type || current.label !== original.label) {
+          throw Error('原字典条目或显示名称已变化，请重新选择')
+        }
+      })
+    }
+    check()
+    for (const {original} of targets) original.check()
   }
 
   /** 需要核归属的选择器在查询前显式追加所属应用。共享场景的其他使用者不依赖此列。 */
@@ -114,7 +160,7 @@ export class DictionaryConsumer {
     if(!ids.size)throw Error('字典引用缺少原定义')
     await withQueryView(source,'dictionaryReferences',async view=>{
       view.filterExpression={field:'rowid',operator:'in',value:[...ids]}
-      view.queryConfig={fields:[...columns],allPages:true}
+      view.queryConfig={fields:[...columns],allPages:true,cacheType:'none'}
       view.sortExpression=[]
       await view.refresh()
       check()

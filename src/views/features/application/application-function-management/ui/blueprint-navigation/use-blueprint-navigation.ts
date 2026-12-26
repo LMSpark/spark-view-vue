@@ -7,6 +7,7 @@
  */
 import {computed, ref, watch, type Ref} from 'vue'
 import {buildDataViewKey, type DataViewKey} from '@spark-appworks/spark-data'
+import {DictionaryConsumer} from '@spark-appworks/spark-reference-data'
 import {toErrorMessage} from '@spark-appworks/spark-utils'
 import {LowcodeDictionary} from '@/platform-adapters/resources/structured-config/dictionary/resource'
 import type {BlueprintTreeContext} from '../use-application-function-page'
@@ -28,15 +29,55 @@ export type BlueprintNavigationInput = Readonly<{
 
 const dictionaryKey = (viewId: string): DataViewKey => buildDataViewKey('_Base_DictData', viewId, LowcodeDictionary.editorScenarioId)
 
+/** 选项视图与业务字段一一对应，显示和提交复核共用。 */
+export const desktopChoiceKeys = {
+  AppPopupMode:dictionaryKey('Dict_Page_Popup'),
+  AppType:dictionaryKey('Dict_Desktop_AppType'),
+  IconStyle:dictionaryKey('DesktopStyle'),
+} as const
+const navigationChoiceKeys = {
+  NavigationType:dictionaryKey('NavigationType'),
+  NavigationShowType:dictionaryKey('NavigationShowType_Content'),
+  ChildItemLocation:dictionaryKey('NavChildrenLocation'),
+  HorizontalAlignment:dictionaryKey('Navigationposition'),
+} as const
+
+/** 只复核本次写入的非空候选。清空或未参与提交的历史值不依赖当前可见性。 */
+export function verifyBlueprintChoices(context:BlueprintTreeContext, read:()=>Readonly<Record<string,unknown>>|undefined,
+  input:BlueprintChoiceCheck) {
+  const keys = input.desktop ? desktopChoiceKeys : navigationChoiceKeys
+  const draft = read()
+  const fields = Object.entries(keys).map(([name,key])=>({name,key,value:draft?.[name]}))
+  const selections = fields.flatMap(({name,key,value})=>{
+    if(value===undefined||value===null||value==='')return []
+    const view = context.runtime.resolveView(key)
+    if (!view) throw Error(`缺少 ${name} 的正式字典`)
+    return [{view,value}]
+  })
+  if (!selections.length) return undefined
+  const check = () => {
+    input.assertCurrent()
+    const latest = read()
+    if (fields.some(({name,value})=>!Object.is(latest?.[name],value))) throw Error('字典选值已变化，请重新确认')
+  }
+  return DictionaryConsumer.verifyChoices(selections,check).then(()=>check)
+}
+
+/** 保存时的目标类型和原业务视图守卫。 */
+type BlueprintChoiceCheck = Readonly<{
+  /** 新增桌面只复核桌面字段，导航只复核原行修改。 */
+  desktop:boolean
+  /** 每次读取后检查项目、节点及页面存活。 */
+  assertCurrent():void
+}>
+
 /** 导航配置页签状态。 */
 export function useBlueprintNavigation(input: BlueprintNavigationInput) {
   const dictionaryError = ref('')
   const dictionaryReady = ref(false)
   let dictionaryRequest = 0
-  const openModeOptionsKey = dictionaryKey('NavigationType')
-  const showTypeOptionsKey = dictionaryKey('NavigationShowType_Content')
-  const placementOptionsKey = dictionaryKey('NavChildrenLocation')
-  const alignmentOptionsKey = dictionaryKey('Navigationposition')
+  const {NavigationType:openModeOptionsKey,NavigationShowType:showTypeOptionsKey,
+    ChildItemLocation:placementOptionsKey,HorizontalAlignment:alignmentOptionsKey} = navigationChoiceKeys
 
   const isModule = computed(() => {
     void input.revision.value

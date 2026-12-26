@@ -50,7 +50,7 @@ it('issues for one business row and verifies the received proof in a new instanc
   const first=await businessPage({projectId:'APP',command,input,ui})
   const result=await first.run()
   expect(result).toMatchObject({message:'出件已确认，文件摘要已回读',evidence:{tenantId:'T',sha256:'a'.repeat(64)}})
-  expect(scope.send.mock.calls.map(([request])=>request.url)).toEqual([endpoint,endpoint,output])
+  expect(scope.send.mock.calls.map(([request])=>request.url)).toEqual([endpoint,endpoint,output,endpoint])
   expect(scope.send.mock.calls[2]?.[0].data).toEqual({rowid:'O1',reportid:'R1',format:'pdf',saveType:'upload',savePath:'original/01',isCrossEnt:false})
   await expect(first.run()).rejects.toThrow('禁止重发')
   first.runtime.dispose()
@@ -63,6 +63,20 @@ it('issues for one business row and verifies the received proof in a new instanc
     scope.hash.mockResolvedValue('b'.repeat(64))
     await expect(next.run()).rejects.toThrow('已变化')
   }finally{next.runtime.dispose()}
+})
+
+it('withholds delivery if the output grant is withdrawn during the file read and never resends',async()=>{
+  const page=await businessPage({projectId:'APP',command,input,ui})
+  scope.hash.mockImplementationOnce(async()=>{
+    scope.send.mockResolvedValueOnce(menuGrant({...permitted,hasPermission:false}))
+    return 'a'.repeat(64)
+  })
+  try{
+    await expect(page.run()).rejects.toThrow('出件已确认')
+    await expect(page.run()).rejects.toThrow('禁止重发')
+    expect(scope.send.mock.calls.filter(([request])=>request.url===output)).toHaveLength(1)
+    expect(ui.downloadFile).not.toHaveBeenCalled()
+  }finally{page.runtime.dispose()}
 })
 
 it.each(['disabled','denied','missing','duplicate','wrongNode','wrongSpace','incomplete','revoked','user','stale','cancel','switch'])(
@@ -147,10 +161,11 @@ it('dispatches a real published button through the application runtime pool and 
     dataset:[{scenarioId:'D1',fileName:'D1.dataset.json',sha256:'proof',sourceRevision:'plan'}],files:fileProofs}}
   const router=createRouter({history:createMemoryHistory(),routes:[{path:'/orders',component:defineComponent({}),meta:{type:'config-page',nodeId:'NODE',blueprintScenarioId:'D1',tool}}]})
   await router.push('/orders')
+  const recheck=vi.fn(async()=>undefined)
   const {ds,view}=makeBusinessData()
   const pool=new PageRuntimePool({pageComponent:SparkPageRenderer,readPageFile:undefined,readCurrentRoute:()=>router.currentRoute.value,
     readNavTree:()=>({projectId:'APP',title:'App',childPlacement:'header',items:[{id:'NODE',title:'Order',path:'/orders',tool,blueprintScenarioId:'D1'}]}),
-    refreshRoutes:async()=>undefined,resolvePageNavigationReceipt:async()=>({state:'READY',publication,files,assertCurrent(){}}),
+    refreshRoutes:async()=>undefined,resolvePageNavigationReceipt:async()=>({state:'READY',publication,files,recheck,assertCurrent(){}}),
     loadScenario:async()=>ds,createPublishedHost:source=>createBusinessFileHost(source,()=>ui),
   })
   const component=pool.getPageRuntimeView(router.currentRoute.value)
@@ -166,6 +181,7 @@ it('dispatches a real published button through the application runtime pool and 
     }),{timeout:3000})
     expect(scope.hash).toHaveBeenCalledOnce()
     expect(ui.showConfirm).toHaveBeenCalledOnce()
-    expect(scope.send.mock.calls.map(([request])=>request.url)).toEqual([endpoint,endpoint,output])
+    expect(scope.send.mock.calls.map(([request])=>request.url)).toEqual([endpoint,endpoint,output,endpoint])
+    expect(recheck).toHaveBeenCalledTimes(4)
   }finally{wrapper.unmount();pool.invalidatePageRuntimes()}
 })

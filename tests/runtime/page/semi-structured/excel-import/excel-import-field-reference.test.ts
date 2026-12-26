@@ -100,6 +100,33 @@ it('lets a new restore complete before an old temporary path query returns witho
  expect(original.dataTable!.viewList.length).toBe(before)
  expect(f.target.fields.hasEditingChanges()).toBe(false)
 })
+it.each(['keep-second','revoke-all','replace-second'])('checks original database relations across pages before restoring fields: %s',async mode=>{
+ const f=await fixture()
+ const name='Base_AppAndSource_Relation',db=f.source.dataSet.getView(name,'excelStoredDatabases')!
+ db.pageSize=1
+ f.source.http.paginatedTables.add(name)
+ const rows=f.source.http.records[name]!
+ rows.push({rowid:'OTHER_APP',sysid:'A2',conid:'D1',conName:'数据库一'})
+ const command=await stored(f,{isDict:0,refDataid:'T1',refTable:'数据库一@table_one',textField:'name',valueField:'id',filterField:'',filterValue:''})
+ let changed=false
+ f.source.http.beforeDefinitionRead=async table=>{
+  if(table!=='Base_TblField'||changed)return
+  changed=true
+  expect(db.rows).toHaveLength(2)
+  expect(f.source.http.reads).toContainEqual(expect.objectContaining({table:name,data:expect.objectContaining({PageParam:{index:2,size:1}})}))
+  rows.splice(0,rows.length)
+  if(mode!=='revoke-all')rows.push({rowid:mode==='keep-second'?'OTHER_APP':'REPLACED',sysid:'A2',conid:'D1',conName:'数据库一'})
+ }
+ const result=command.restoreStored({loadSource:loadSource(f),assertCurrent:()=>{}})
+ if(mode==='keep-second')await expect(result).resolves.toMatchObject({databaseId:'D1'})
+ else{
+  await expect(result).rejects.toThrow(/数据库关系/)
+  expect(f.source.dataSet.getView('Base_TblField','storedTableText')!.getSelectedValues()).toEqual([])
+ }
+ expect(changed).toBe(true)
+ expect(db.getSelectedValues()).toEqual([])
+ expect(f.target.http.saves).toEqual([])
+})
 it('restores an off-page saved table and physical field IDs without choosing an application relationship',async()=>{
  const f=await fixture(),browse=f.source.dataSet.getView('_Base_TblList')!,before=browse.readSnapshot()
  f.source.http.records['Base_AppAndSource_Relation']!.push({rowid:'OTHER_APP',sysid:'A2',conid:'D1',conName:'数据库一'})

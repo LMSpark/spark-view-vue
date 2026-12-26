@@ -88,6 +88,9 @@ export async function restoreExcelStoredObject(input:Readonly<{source:DataSet;re
  if(!databaseId||!databaseIds.includes(databaseId))throw new Error('已存引用的物理库归属不匹配')
  await PhysicalSource.verifyPath({source,databaseId,name,id:reference.refDataid,kind,check})
  check();pick(object,row,check)
+ const verifyObject=object.captureReadRow(row,['rowid',kind==='View'?'vewname':'tblname'])
+ const verifyDatabase=databases.captureReadResult()
+ const choices:Array<{fields:DataView;row:DataRow;verify:()=>void}>=[]
  const columns=kind==='View'?['storedViewText','storedViewValue']:['storedTableText','storedTableValue']
  for(const [index,id] of columns.entries()){
   const fields=view(source,'Base_TblField',id);await load(fields,undefined,check)
@@ -95,9 +98,14 @@ export async function restoreExcelStoredObject(input:Readonly<{source:DataSet;re
   const fieldName=index===0?reference.textField:reference.valueField,selected=fields.rows.filter(field=>text(fields,field,'enname')===fieldName)
   const selectedRow=selected[0]
   if(selected.length!==1||!selectedRow||fields.fieldAccess(selectedRow,'cnname').read==='masked')throw new Error('已存引用字段缺失或标题不可读')
-  pick(fields,selectedRow,check)
+  choices.push({fields,row:selectedRow,verify:fields.captureReadRow(selectedRow,['rowid','tblid','enname'])})
  }
  const storedOrigins=origins.get(databaseId)
  if(!storedOrigins)throw new Error('已存引用的数据库关系缺失')
+ // 两个字段视图依赖原对象。最后一个字段读完前不回填，避免跨页关系撤销后交付旧选择。
+ await PhysicalSource.verifyStoredDatabase(source,{databaseId,databaseName,storedOrigins},check)
+ check();verifyDatabase();verifyObject()
+ for(const choice of choices)choice.verify()
+ for(const choice of choices)pick(choice.fields,choice.row,check)
  return {kind,source,databaseId,storedOrigins}
 }

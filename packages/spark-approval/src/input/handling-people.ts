@@ -9,6 +9,13 @@ import {isRecord} from '@spark-appworks/spark-utils'
 import {parseFlowRunExecUsers} from '../flow-run-exec-users'
 import {readFlowRunNextTargets} from '../flow-run-handle-options'
 
+/** 两种入口均取冒号前的正式用户键，显示名不得参与配对。 */
+export function handlingUserId(value: string): string {
+  const id = value.split(':',1)[0]
+  if (!id?.trim() || id.trim() !== id) throw Error('办理人员选择无效')
+  return id
+}
+
 /** 只捕获原候选的读取证明，不在派发阶段重新查人或按同名改配。 */
 export function captureHandlingPeople(ds: DataSet | undefined, nodes: unknown, origin: 'page' | 'command'): () => void {
   const source = ds?.getView('ApprovalOptions'), row = source?.rows[0]
@@ -37,8 +44,8 @@ export function captureHandlingPeople(ds: DataSet | undefined, nodes: unknown, o
     const seen = new Set<string>()
     for (const value of users) {
       if (typeof value !== 'string') throw Error('办理人员选择无效')
-      const id = value.split(':', 1)[0]
-      if (!id || seen.has(id)) throw Error('办理人员选择无效或重复')
+      const id = handlingUserId(value)
+      if (seen.has(id)) throw Error('办理人员选择无效或重复')
       seen.add(id)
       if (candidates) {
         const matches = candidates.rows.filter(candidate => candidate['id'] === id), match = matches[0]
