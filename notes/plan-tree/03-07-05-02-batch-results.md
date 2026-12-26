@@ -31,7 +31,7 @@
 
 | 交付项 | 已有功能与源码 | 优先动作 | 缺口或未证条件 | 建设与接收 |
 | --- | --- | --- | --- | --- |
-| [03-07-05-02-01](#03-07-05-02-01) 固定批次 | 当前提交基线固定工作簿、方案、模板路径、映射、规则和运行参数。工作区另有 4 个既存文件补模板摘要，独立保留，不计本批交付。[excel-import-editor-page.vue 226](../../src/views/features/data-platform/semi-structured/excel-import/ui/excel-import-editor-page.vue#L226)、[business-import.ts 51](../../src/platform-adapters/resources/semi-structured/excel-import/business-import.ts#L51) | 补齐功能 | 正式批次仍需可回溯本次模板版本和输入。路径相同不能证明字节相同，待摘要改动独立交付后沿原批验证。 | 按批次固定输入、模板与映射版本，换版或不可读时停止执行 |
+| [03-07-05-02-01](#03-07-05-02-01) 固定批次 | 批量包把必填模板内容摘要纳入比较基准。宿主按已保存路径 `/{tenant-id}/xlsxtemp/{fileName}` 定位模板，用 `readFileHash` 读取本次 SHA-256。同路径换字节、模板不可读、路径不能定位、切域后迟到摘要均拒绝固定或派发。工作簿仍按文件名和字节配对。[input.ts 44](../../packages/spark-batch/src/excel-import/input.ts#L44)、[input-review.ts 34](../../src/platform-adapters/resources/semi-structured/excel-import/input-review.ts#L34)、[excel-import-editor-page.vue 226](../../src/views/features/data-platform/semi-structured/excel-import/ui/excel-import-editor-page.vue#L226)、[business-import.ts 51](../../src/platform-adapters/resources/semi-structured/excel-import/business-import.ts#L51) | 补齐功能 | 路径、最后修改时间和本地缓存不能充当模板版本。正式批次仍需可回溯本次模板版本、输入行与结果键，独立重开核原批。 | 按批次固定输入、模板与映射版本，换版或不可读时停止执行 |
 | [03-07-05-02-02](#03-07-05-02-02) Excel 导入 | 主项目凭原行日志外键独立读取文件、分表再复读文件。回读后再核本人入口与标签，发布动作的 records 可交付可见分表和原写入数。[business-import.ts 15](../../src/platform-adapters/resources/semi-structured/excel-import/business-import.ts#L15)、[import-ledger.ts 75](../../src/platform-adapters/resources/semi-structured/excel-import/catalog/import-ledger.ts#L75)、[business-file-host.ts 145](../../src/platform-adapters/resources/shared/business-file-host.ts#L145)、[formal-topic-pages.test.ts 165](../../tests/runtime/page/structured-config/catalog/formal-topic-pages.test.ts#L165) | 核定合同 | SheetDataServiceImpl 返回文案未见本次 logId。仍要取得本次工作簿、源行、目标正式键及逐行结果。禁止按同名或最新批次配对。 | 取得正式批次、行键和失败明细后，按原输入逐条重开核落库 |
 | [03-07-05-02-03](#03-07-05-02-03) PDF 校验 | 先验文件明细和进度再确认任务号。完成后同实例重读按文件键、来源、成员、结论及规则页码核一致，允许重排，拒绝替换或退回运行中。[task-identity.ts 49](../../packages/spark-batch/src/pdf-inspect/task-identity.ts#L49)、[task-identity.ts 206](../../packages/spark-batch/src/pdf-inspect/task-identity.ts#L206)、[pdf-inspect-list-page.vue 221](../../src/views/features/data-platform/semi-structured/pdf-inspect/ui/pdf-inspect-list-page.vue#L221)、[batch.test.ts 105](../../packages/spark-batch/src/tests/batch.test.ts#L105) | 补齐功能 | 终态比较仅覆盖本次实例的可读字段。原件可读范围、字节摘要与规则和报告版本须按任务核对后才能打开原文。 | 固定请求键与任务键，乱序返回后仍按原文件核问题位置和报告 |
 | [03-07-05-02-04](#03-07-05-02-04) 汇总与恢复 | 公共包提供只读分表结果，含原日志键、明细键、库表、写入数与文件状态。逐行结果保留未知，不开放重放。无可见明细时单独提示。[import-ledger.ts 43](../../packages/spark-batch/src/excel-import/import-ledger.ts#L43)、[business-file-host.ts 145](../../src/platform-adapters/resources/shared/business-file-host.ts#L145)、[batch.test.ts 154](../../packages/spark-batch/src/tests/batch.test.ts#L154) | 补齐功能 | ImportLedgerWriter 的成功与整批作废不能推定逐行失败。核已确认、失败及未处理行的正式接续键，仅恢复可重试项。 | 各取一个部分成功批次，核逐项恢复和下游消费，已成功项不得重复导入 |
@@ -69,6 +69,8 @@
 2026-12-22 [第 1284 批](../data-space-retirement-ledger.md#appworks-connections-1284)（01、02、03、04，本地复核，合并回归通过）。原工作簿显式重选后，按本节点试算导入规则。PDF 逐项核 ZIP 来源、执行失败、核验结论和证据页。仍缺正式导入逐行键及跨实例的原件和报告版本。
 
 ## 验收标准
+
+2026-12-27 [第 1305 批](../data-space-retirement-ledger.md#appworks-template-digest-1305)（01，本地已验）。导入基准增加必填模板内容摘要。同路径换字节、模板不可读、路径不能定位和切域后迟到摘要均拒绝。工作簿文件名不能配批。01 仍部分接通，正式批次与逐行键待核。
 
 2026-12-27 [第 1304 批](../data-space-retirement-ledger.md#appworks-scope-1304)（主仓 main，本地合并验收通过）。按计划文件名核原 23 项，限一个合并批。01 保留现场。 02 分表交付已接。 03 终态复查已接。 04 可见量已接。逐项列明实际接收路径和未核条件。
 

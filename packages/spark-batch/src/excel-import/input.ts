@@ -1,7 +1,7 @@
 /**
  * @module @spark-appworks/spark-batch:excel-import/input
  * 职责：按完整方案的正式键核对工作簿、目标、映射和规则，识别同名换件及非当前节点的改动。
- * 边界：只留本次核对摘要。模板路径不证明模板字节，内容相同不证明授权、文件格式或执行成功。
+ * 边界：只留本次核对摘要。模板路径、最后修改时间和本地缓存都不能代替内容摘要，内容相同不证明授权、文件格式或执行成功。
  * AI用途：对同一方案重新取得完整可读投影后比对，不使用当前页或编辑草稿。
  */
 import type {DataRow} from '@spark-appworks/spark-data'
@@ -41,6 +41,8 @@ type Input = Readonly<{
   fields: readonly DataRow[]
   /** 本方案的全部规则，含未启用项。 */
   rules: readonly DataRow[]
+  /** 本次按已保存路径读到的模板内容 SHA-256。缺项、非小写十六进制或与原基准不同都不得固定或派发。 */
+  templateDigest: string
 }>
 
 /** 正式派发还必须持有当前业务应用，不能把同一方案中的其他应用当作隐式授权。 */
@@ -53,6 +55,12 @@ type Submission = Input & Readonly<{
 
 function key(value: unknown): string {
   if (typeof value !== 'string' || !value.trim() || value !== value.trim()) throw Error('导入配置缺少有效身份、目标或字段名')
+  return value
+}
+
+/** 只接受本次读取得到的内容摘要，拒绝路径、时间和缓存冒充模板版本。 */
+function contentDigest(value: unknown): string {
+  if (typeof value !== 'string' || !/^[0-9a-f]{64}$/.test(value)) throw Error('模板内容摘要缺失或无法核对')
   return value
 }
 
@@ -119,9 +127,11 @@ async function fingerprints(input: Input): Promise<ReadonlyMap<string, string>> 
   if (!/\.xlsx?$/i.test(file.name) || !file.size) throw Error('请选择非空的 .xls 或 .xlsx 工作簿')
   const {templatePath, ...scheme} = input.scheme
   key(templatePath)
+  const templateDigest = contentDigest(input.templateDigest)
   const parts = new Map([
     ['方案', projection([scheme], 'rowid')],
     ['模板引用', JSON.stringify(templatePath)],
+    ['模板内容', templateDigest],
     ['配置节点', projection(nodes, 'rowid')],
     ['字段映射', projection(fields, 'rowid')],
     ['转换规则', projection(rules, 'id')],

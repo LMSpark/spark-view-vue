@@ -12,6 +12,7 @@ function input() {
     ],
     fields: [{rowid:'F1',configid:'A',name:'code'}, {rowid:'F2',configid:'B',name:'amount'}],
     rules: [{id:'R1',scheme_id:'E1',config_id:'B',enabled:0,config_json:'{}'}],
+    templateDigest: '11'.repeat(32),
   }
 }
 
@@ -30,6 +31,7 @@ it('compares exact workbook bytes and stable keys, independent of query order', 
   source.scheme.templatePath = '/replaced.xlsx'
   source.scheme.transform_enabled = 0
   expect(await original.compare(source)).toEqual(['方案','模板引用','配置节点','字段映射','转换规则'])
+  expect(await original.compare({...input(), templateDigest:'22'.repeat(32)})).toEqual(['模板内容'])
   expect(await original.compare(input())).toEqual([])
   expect(JSON.stringify(original)).not.toContain('price')
 })
@@ -46,6 +48,7 @@ it('rejects incomplete or misattributed input and unsupported files', async () =
     {fields:input().fields.map(row=>({...row,configid:'orphan'}))},
     {rules:input().rules.map(row=>({...row,scheme_id:'E2'}))},
     {rules:input().rules.map(row=>({...row,config_id:'orphan'}))},
+    {templateDigest:''}, {templateDigest:'/template.xls'}, {templateDigest:'AA'.repeat(32)},
   ]) await expect(original.compare({...input(),...change})).rejects.toThrow()
 })
 
@@ -58,6 +61,7 @@ it('核原方案、工作簿、参数及二级值后才交派发，不把缺失�
     await expect(original.prepareImport({...source,runtime:{...runtime,...patch}})).rejects.toThrow()
   }
   await expect(original.prepareImport({...source,file:new File(['two'],'订单.xlsx')})).rejects.toThrow('工作簿')
+  await expect(original.prepareImport({...source,templateDigest:'33'.repeat(32)})).rejects.toThrow('模板内容')
 })
 
 it('原方案虽未变更，明细节点或本次应用不一致仍拒绝正式导入',async()=>{

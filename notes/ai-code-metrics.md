@@ -12751,6 +12751,12 @@
 - 收回 `data-view.ts` 文件大小基线；剩余公共键收成 `DataViewKey`。导航、`disabledWhenRow`、工具栏按钮和动作能力解析只认显式当前行。行内按钮仍用本次触发行。补同页双实例重载反例。复跑取消与退出用例。首轮全量 6 项因行内 host-command 丢失触发行失败，修正后定向通过。第二轮全量 1 项查询预览超时，原文件 29 项通过。定版根测试 `--maxWorkers=3` 953 文件 20,930 项通过。spark-data 1,980 项、spark-component 423 项、spark-project-model 452 项通过。typecheck、lint、verify:ai-codegen、verify:class-model、verify-file-size 通过。
 - 未写知识库。2027-01-22 回填 30 天存活，复查裸键编译失败、自动当前行零跳转、工具栏删除禁用、双实例重载隔离及已发事项不被退出撤销。
 
+### 2026-12-27 第 1305 批固定模板内容版本
+
+- 中等复杂度。主仓独占后只交付 Excel 导入模板内容摘要，改动批量包和输入复核宿主。同路径换字节、不可读、不能定位和切域迟到摘要均拒绝。[工作令及结果](data-space-retirement-ledger.md#appworks-template-digest-1305)
+- 无人工改码。知识库未增条目。30 天存活、返修和回退于 2027-01-26 回填。
+- 定版候选改前类型通过。批量包 19 项、定向 19 项、跨层 4＋15 项、Excel 导入消费者 384 项、verify 退出 0。无监听根全量 `pnpm exec vitest run --maxWorkers=3` 958 文件、21,188 项一次通过，2,428.86 秒，退出 0。固定批次仍部分接通。
+
 ### 2026-12-27 第 1304 批公共包及实际接收
 
 - 高复杂度。主仓一个合并批，按 10 份平铺计划复核 23 项，改动 5 个公共包和宿主。生效绑定转本地接通，另 14 项补步骤。[工作令及结果](data-space-retirement-ledger.md#appworks-scope-1304)

@@ -14,11 +14,18 @@ vi.mock('@spark-appworks/spark-app', async () => {
   const {NativePageRuntimeSession} = await import('../../../../../packages/spark-app/src/router/native-page-runtime-session')
   return {NativePageRuntimeSession, useSystemPageDirtySource: (source: {isDirty: boolean}) => state.dirtySources.push(source)}
 })
-const scope = vi.hoisted(() => ({tenant:'tenant'}))
+const scope = vi.hoisted(() => ({tenant:'tenant', digest:'aa'.repeat(32), fail:false, late:false}))
 vi.mock('@/platform-adapters/lowcode-http', () => ({
   get lowcodeHttp() {return state.http},
   lowcodeDesignFileUpload: async () => {throw new Error('unexpected upload')},
-  lowcodeApi: {session:{get:()=>({identity:{userId:'U1'}})},readRequestScope: () => ({token: 'scope', headers: {'X-AppId': 'D99A1DCE9894698799101EFD70F8FC76','tenant-id':scope.tenant}}), dataSpace: {
+  lowcodeApi: {session:{get:()=>({identity:{userId:'U1'}})},readRequestScope: () => ({token: 'scope', headers: {'X-AppId': 'D99A1DCE9894698799101EFD70F8FC76','tenant-id':scope.tenant}}), design: {
+    async readFileHash(locator: {appType:string; customPath:string; fileName:string}) {
+      if (scope.fail) throw Error('download lost')
+      if (locator.appType !== 'xlsxtemp' || locator.customPath !== 'xlsxtemp' || !locator.fileName) throw Error('模板路径不能定位')
+      if (scope.late) scope.tenant = 'another'
+      return scope.digest
+    },
+  }, dataSpace: {
     get runtime() {return state.runtime}, design: {
       readSpaceDefinition: async ({dataSpaceId}: {dataSpaceId: string}) => ({dataSpaceId, name: 'Excel'}),
       readModelBatch: async ({dataSpaceId, metaNames}: {dataSpaceId: string; metaNames: string[]}) => (dataSpaceId === EXCEL_DESIGN ? excelDesignModels() : dataSpaceId === SOURCE_SCENE ? await sourceModels() : dataSpaceId===EXCEL_DICTIONARY?excelDictionaryReferenceModels():topicModels(dataSpaceId)).filter(model => metaNames.includes(model.metaName)),
@@ -42,10 +49,13 @@ function workbook(text='one') {
 
 function completeDesign() {
   scope.tenant = 'tenant'
+  scope.digest = 'aa'.repeat(32)
+  scope.fail = false
+  scope.late = false
   browse.mockReset().mockResolvedValue([workbook()])
   const data = state.http.records
   const scheme = data['Base_Import_solution']![0]!
-  Object.assign(scheme,{templatePath:'/v1.xlsx', coding:'one', description:null})
+  Object.assign(scheme,{templatePath:'/tenant/xlsxtemp/v1.xlsx', coding:'one', description:null})
   const nodes = data['Base_ImportData_Config']!, fields = data['Base_ImportData_Field']!
   Object.assign(nodes[0]!,{relatedappid:'app',table:'db@order',relatedAppName:null,tableDesc:null,parentField:null,
     parentFieldDesc:null,foreignKeyField:null,foreignKeyFieldDesc:null,filters:null})
@@ -69,7 +79,7 @@ it('reopens saved declarations for all sheets, detects changes without advancing
   await see('上次复核一致')
   fields[1]!['name'] = 'amount'
   rule['enabled'] = 0
-  scheme['templatePath'] = '/v2.xlsx'
+  scheme['templatePath'] = '/tenant/xlsxtemp/v2.xlsx'
   browse.mockResolvedValueOnce([workbook('two')])
   await click('复核导入输入')
   await see('工作簿、模板引用、字段映射、转换规则')
@@ -101,6 +111,38 @@ it('rejects unreadable configuration, cancelled selection and unsaved changes', 
   expect(f.wrapper.get('.excel-input-status').attributes('role')).toBe('status')
   await f.click('复核导入输入')
   expect(browse).toHaveBeenCalledTimes(3)
+  expect(state.http.saves).toEqual([])
+})
+
+it('rejects same-path template byte changes, unreadable templates and unlocatable paths', async () => {
+  const {scheme} = completeDesign()
+  const {wrapper, click} = await open('E1','/editor',browse)
+  const see = (text:string) => vi.waitFor(() => expect(wrapper.text()).toContain(text))
+  await see('固定导入输入')
+  await click('固定导入输入')
+  await see('已固定')
+  scope.digest = 'bb'.repeat(32)
+  await click('复核导入输入')
+  await see('发现变化：模板内容')
+  scope.fail = true
+  await click('复核导入输入')
+  await see('模板不可读')
+  scope.fail = false
+  scheme['templatePath'] = '/v1.xlsx'
+  await click('复核导入输入')
+  await see('模板路径不能定位')
+  expect(wrapper.text()).toContain('已固定')
+  expect(state.http.saves).toEqual([])
+})
+
+it('does not apply a late template digest after the original tenant has changed', async () => {
+  completeDesign()
+  const f = await open('E1','/editor',browse)
+  await vi.waitFor(() => expect(f.wrapper.text()).toContain('固定导入输入'))
+  scope.late = true
+  await f.click('固定导入输入')
+  await vi.waitFor(() => expect(f.wrapper.text()).toContain('原执行域已失效'))
+  expect(f.wrapper.text()).not.toContain('已固定 订单.xlsx')
   expect(state.http.saves).toEqual([])
 })
 

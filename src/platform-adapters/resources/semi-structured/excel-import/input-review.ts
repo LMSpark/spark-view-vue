@@ -1,8 +1,8 @@
 /**
  * @module app:lowcode/resources/semi-structured/excel-import/input-review
  * 职责：从本次设计器的两个场景独立重读保存方案和全部节点配置，交给批量包固定或复核。
- * 边界：只读取配置，字段沿用正式视图声明，不取来源业务行，不提交导入或改动用户选择。
- * AI用途：复核时重新选件并取完整配置，不把当前节点或模板路径当成原工作簿。
+ * 边界：只读取配置和已保存模板字节，字段沿用正式视图声明，不取来源业务行，不提交导入或改动用户选择。
+ * AI用途：复核时重新选件并取完整配置与模板摘要，不把当前节点、模板路径、最后修改时间或本地缓存当成原版本。
  */
 import {ExcelImportInput, prepareExcelRuleTrial} from '@spark-appworks/spark-batch'
 import type {DataSet, DataViewFilterTree} from '@spark-appworks/spark-data'
@@ -20,6 +20,35 @@ export function captureExcelInputScope(): () => void {
       throw Error('导入输入的原执行域已失效，请重新打开方案')
     }
   }
+}
+
+/** 本次模板读取所需的已保存路径和调用守卫。 */
+type TemplateDigestRead = Readonly<{
+  /** 方案上已保存的模板路径。 */
+  templatePath: string
+  /** 每次异步前后确认调用和执行域未改变。 */
+  check(): void
+}>
+
+/** 按上传回执路径定位当前租户模板，并读取内容摘要。路径、时间和缓存都不能代替本次字节。 */
+async function readTemplateDigest(input: TemplateDigestRead): Promise<string> {
+  const {templatePath, check} = input
+  const tenant = lowcodeApi.readRequestScope().headers['tenant-id']
+  if (typeof tenant !== 'string' || !tenant.trim() || tenant !== tenant.trim()) throw Error('模板路径不能定位')
+  const prefix = `/${tenant}/xlsxtemp/`
+  if (!templatePath.startsWith(prefix) || templatePath !== templatePath.trim()) throw Error('模板路径不能定位')
+  const fileName = templatePath.slice(prefix.length)
+  if (!fileName || /[/\\]/.test(fileName) || fileName === '.' || fileName === '..') throw Error('模板路径不能定位')
+  check()
+  let digest: string
+  try {
+    digest = await lowcodeApi.design.readFileHash({appType:'xlsxtemp', customPath:'xlsxtemp', fileName})
+  } catch (cause) {
+    throw new Error('模板不可读，无法固定导入输入', {cause})
+  }
+  check()
+  if (typeof digest !== 'string' || !/^[0-9a-f]{64}$/.test(digest)) throw Error('模板内容摘要缺失或无法核对')
+  return digest
 }
 
 /** 在同一次设计调用内核对工作簿和完整的已保存方案，原基准为空仅表示首次固定。 */
@@ -64,6 +93,7 @@ export async function reviewExcelInput(input: ExcelInputReviewRequest) {
   const scheme = schemes[0]
   if (schemes.length !== 1 || scheme?.['rowid'] !== schemeId) throw Error('原导入方案缺失或身份不唯一')
   if (typeof scheme['templatePath'] !== 'string' || !scheme['templatePath'].trim()) throw Error('请先在方案目录确认模板引用')
+  const templateDigest = await readTemplateDigest({templatePath:scheme['templatePath'], check})
   const nodes = await read('Base_ImportData_Config', {field:'schemeid', operator:'eq', value:schemeId})
   const ids = nodes.map(row => {
     const id = row['rowid']
@@ -74,7 +104,7 @@ export async function reviewExcelInput(input: ExcelInputReviewRequest) {
   const fields = await read('Base_ImportData_Field', {field:'configid', operator:'in', value:ids})
   const rules = await read('Base_Import_Transform_Rule', {field:'scheme_id', operator:'eq', value:schemeId})
   check()
-  const source = {schemeId, scheme, nodes, fields, rules, file,...(input.runtime ? {runtime:input.runtime} : {})}
+  const source = {schemeId, scheme, nodes, fields, rules, file, templateDigest,...(input.runtime ? {runtime:input.runtime} : {})}
   if (input.submit) {
     if (!original || !input.runtime || input.previewNode) throw Error('正式导入缺少原基准或运行输入')
     const projectId = lowcodeApi.readRequestScope().headers['X-AppId']
